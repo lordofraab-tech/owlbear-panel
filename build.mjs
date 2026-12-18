@@ -36,7 +36,8 @@ const manifest = {
   action: {
     title: "Table Panel",
     icon: BASE_URL + "icon.svg",
-    popover: BASE_URL + "index.html",
+    // The version tag makes browsers fetch the new page after an update.
+    popover: BASE_URL + "index.html?v=" + stamp,
     width: 440,
     height: 640,
   },
