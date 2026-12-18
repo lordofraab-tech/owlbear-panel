@@ -75,6 +75,7 @@ const COORDS = /\s+(-?\d+)\s*,\s*(-?\d+)\s*$/;
  * Parse one command line. Returns { verb, target, col?, row?, value? }
  * or { error }. Blank lines and lines starting with # return null.
  *
+ *   add [search words] <col>,<row>   (opens your Owlbear asset picker)
  *   move <token> <col>,<row>
  *   copy <token> <col>,<row>
  *   hide <token> | show <token> | lock <token> | unlock <token>
@@ -90,6 +91,13 @@ export function parseCommand(line) {
   const verb = (space === -1 ? text : text.slice(0, space)).toLowerCase();
   let rest = space === -1 ? "" : text.slice(space + 1).trim();
 
+  if (verb === "add") {
+    // add <col>,<row>  or  add <search words> <col>,<row>
+    const m = (" " + rest).match(COORDS);
+    if (!m) return { error: 'add: put the square last, like "add 12,7" or "add Goblin 12,7"' };
+    const search = (" " + rest).slice(0, m.index).trim();
+    return { verb, search, col: Number(m[1]), row: Number(m[2]) };
+  }
   if (verb === "move" || verb === "copy") {
     const m = (" " + rest).match(COORDS);
     if (!m) return { error: `${verb}: put the square last, like "${verb} Goblin 12,7"` };
@@ -108,7 +116,7 @@ export function parseCommand(line) {
     if (!target) return { error: "init: which token?" };
     return { verb, target, value: m[1].toLowerCase() };
   }
-  return { error: `Unknown command "${verb}". Try move, copy, hide, show, lock, unlock, init or focus.` };
+  return { error: `Unknown command "${verb}". Try add, move, copy, hide, show, lock, unlock, init or focus.` };
 }
 
 /**

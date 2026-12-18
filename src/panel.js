@@ -1,7 +1,7 @@
 // The panel page Owlbear shows when you click the extension's toolbar button.
 // It lists every token by grid square and runs the commands typed in the box.
 
-import OBR, { isImage } from "@owlbear-rodeo/sdk";
+import OBR, { isImage, buildImage } from "@owlbear-rodeo/sdk";
 import {
   INIT_KEY,
   TOKEN_LAYERS,
@@ -127,8 +127,46 @@ async function refresh() {
   }
 }
 
+const ADDABLE_LAYERS = ["CHARACTER", "MOUNT", "PROP", "ATTACHMENT", "NOTE"];
+
+/** Opens Owlbear's own asset picker; the chosen image is added at (col, row). */
+async function addFromLibrary(cmd) {
+  const { dpi, origin } = snapshot;
+  const picks = await OBR.assets.downloadImages(false, cmd.search || undefined, "CHARACTER");
+  if (!picks || picks.length === 0) return "add: nothing picked, so nothing added";
+  const pick = picks[0];
+  if (!ADDABLE_LAYERS.includes(pick.type)) {
+    throw new Error(`"${pick.name}" is a ${pick.type} asset; add only places tokens`);
+  }
+  let builder = buildImage(pick.image, pick.grid)
+    .name(pick.name)
+    .text(pick.text)
+    .textItemType(pick.textItemType)
+    .scale(pick.scale)
+    .rotation(pick.rotation)
+    .visible(pick.visible)
+    .locked(pick.locked)
+    .layer(pick.type)
+    .position({ x: origin.x, y: origin.y });
+  if (pick.description) builder = builder.description(pick.description);
+  const item = builder.build();
+  await OBR.scene.items.addItems([item]);
+
+  // Now that it exists, measure it and shift it onto the requested square.
+  const bounds = await OBR.scene.items.getItemBounds([item.id]);
+  const d = moveDelta(bounds, origin, dpi, cmd.col, cmd.row);
+  await OBR.scene.items.updateItems([item.id], (drafts) => {
+    for (const it of drafts) {
+      it.position.x += d.x;
+      it.position.y += d.y;
+    }
+  });
+  return `added ${displayName(item)} (@${shortId(item.id)}) at col ${cmd.col} row ${cmd.row}`;
+}
+
 async function runCommand(cmd) {
   if (!snapshot || !snapshot.ready) throw new Error("no scene is open");
+  if (cmd.verb === "add") return addFromLibrary(cmd);
   const found = resolveTarget(cmd.target, snapshot.tokens);
   if (found.error) throw new Error(found.error);
   const tok = found.token;

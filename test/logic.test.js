@@ -64,6 +64,9 @@ test("parseCommand", () => {
   assert.deepEqual(parseCommand("hide Mimic"), { verb: "hide", target: "Mimic" });
   assert.deepEqual(parseCommand("init Goblin 15"), { verb: "init", target: "Goblin", value: "15" });
   assert.deepEqual(parseCommand("init Goblin OFF"), { verb: "init", target: "Goblin", value: "off" });
+  assert.deepEqual(parseCommand("add 12,7"), { verb: "add", search: "", col: 12, row: 7 });
+  assert.deepEqual(parseCommand("add Giant Spider 3,4"), { verb: "add", search: "Giant Spider", col: 3, row: 4 });
+  assert.ok(parseCommand("add Goblin").error);
   assert.ok(parseCommand("move Goblin").error);
   assert.ok(parseCommand("move 12,7").error);
   assert.ok(parseCommand("init Goblin").error);

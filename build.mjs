@@ -1,7 +1,7 @@
 // Builds the extension into docs/, the folder GitHub Pages serves.
 // Run with: npm run build
 import { build } from "esbuild";
-import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
 // Where GitHub Pages will serve docs/. Owlbear needs full URLs in the manifest.
 const BASE_URL = process.env.BASE_URL || "https://lordofraab-tech.github.io/owlbear-panel/";
@@ -18,10 +18,15 @@ await build({
   outfile: "docs/panel.js",
 });
 
-copyFileSync("src/index.html", "docs/index.html");
+// Add a version tag to the script URL so browsers don't keep an old copy.
+const stamp = Date.now().toString(36);
+writeFileSync(
+  "docs/index.html",
+  readFileSync("src/index.html", "utf8").replace('src="panel.js"', `src="panel.js?v=${stamp}"`),
+);
 copyFileSync("src/icon.svg", "docs/icon.svg");
 
-const pkg = JSON.parse(await (await import("node:fs/promises")).readFile("package.json", "utf8"));
+const pkg = JSON.parse(readFileSync("package.json", "utf8"));
 const manifest = {
   name: "Table Panel",
   version: pkg.version,

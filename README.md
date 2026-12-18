@@ -24,6 +24,7 @@ One per line. Press **Run** or Ctrl+Enter.
 
 | Command | What it does |
 |---|---|
+| `add <col>,<row>` or `add <search> <col>,<row>` | Opens your Owlbear asset picker (filtered by the search words); the token you pick is placed with its top-left square there |
 | `move <token> <col>,<row>` | Moves the token so its top-left square is there |
 | `copy <token> <col>,<row>` | Adds a copy of a token already in the scene |
 | `hide <token>` / `show <token>` | Hides or shows the token from players |
