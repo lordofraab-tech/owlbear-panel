@@ -18,15 +18,15 @@ await build({
   outfile: "docs/panel.js",
 });
 
-// Add a version tag to the script URL so browsers don't keep an old copy.
+const pkg = JSON.parse(readFileSync("package.json", "utf8"));
+
+// index.html reads version.json with caching off and loads panel.js?v=...,
+// so browsers never run an old copy of the script after an update.
 const stamp = Date.now().toString(36);
-writeFileSync(
-  "docs/index.html",
-  readFileSync("src/index.html", "utf8").replace('src="panel.js"', `src="panel.js?v=${stamp}"`),
-);
+copyFileSync("src/index.html", "docs/index.html");
+writeFileSync("docs/version.json", JSON.stringify({ v: `${pkg.version}-${stamp}` }) + "\n");
 copyFileSync("src/icon.svg", "docs/icon.svg");
 
-const pkg = JSON.parse(readFileSync("package.json", "utf8"));
 const manifest = {
   name: "Table Panel",
   version: pkg.version,
