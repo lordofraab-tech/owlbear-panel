@@ -227,7 +227,16 @@ async function runCommand(cmd) {
         : `set ${label} initiative to ${cmd.value}`;
     }
     case "focus": {
-      await OBR.viewport.animateToBounds(tok.bounds);
+      // Leave 6 squares of room on each side so the area around is visible.
+      const pad = 6 * dpi;
+      const b = tok.bounds;
+      await OBR.viewport.animateToBounds({
+        min: { x: b.min.x - pad, y: b.min.y - pad },
+        max: { x: b.max.x + pad, y: b.max.y + pad },
+        width: b.width + 2 * pad,
+        height: b.height + 2 * pad,
+        center: { x: (b.min.x + b.max.x) / 2, y: (b.min.y + b.max.y) / 2 },
+      });
       return `zoomed your view to ${label} (players' views don't change)`;
     }
     default:
