@@ -20,11 +20,18 @@ await build({
 
 const pkg = JSON.parse(readFileSync("package.json", "utf8"));
 
-// index.html reads version.json with caching off and loads panel.js?v=...,
-// so browsers never run an old copy of the script after an update.
+// Tag the script URL with a build stamp so a new index.html never runs an old
+// cached panel.js. (The SDK must load straight away: Owlbear sends its "ready"
+// message once, when the page loads, so the script can't wait for anything.)
+// GitHub Pages lets browsers cache index.html for 10 minutes, so an update
+// can take that long to show; the heading shows which version is running.
 const stamp = Date.now().toString(36);
-copyFileSync("src/index.html", "docs/index.html");
-writeFileSync("docs/version.json", JSON.stringify({ v: `${pkg.version}-${stamp}` }) + "\n");
+writeFileSync(
+  "docs/index.html",
+  readFileSync("src/index.html", "utf8")
+    .replace('src="panel.js"', `src="panel.js?v=${stamp}"`)
+    .replace('<span id="version" class="hint"></span>', `<span id="version" class="hint">v${pkg.version}</span>`),
+);
 copyFileSync("src/icon.svg", "docs/icon.svg");
 
 const manifest = {

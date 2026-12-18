@@ -29,15 +29,6 @@
     <div id="log" aria-live="polite"></div>
     <pre id="state">Loading…</pre>
   </div>
-  <script type="module">
-    // Ask for the current version with caching off, then load that build of
-    // the script, so an update shows up the next time the panel opens.
-    let v = String(Date.now());
-    try {
-      v = (await (await fetch("version.json", { cache: "no-store" })).json()).v;
-    } catch {}
-    document.getElementById("version").textContent = "v" + v.split("-")[0];
-    await import("./panel.js?v=" + encodeURIComponent(v));
-  </script>
+  <script type="module" src="panel.js"></script>
 </body>
 </html>
