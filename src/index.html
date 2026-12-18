@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Table Panel</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui, sans-serif; font-size: 13px; }
+    body { margin: 0; padding: 10px; }
+    h1 { font-size: 14px; margin: 0 0 8px; }
+    textarea { width: 100%; box-sizing: border-box; height: 64px; font: 12px ui-monospace, monospace; }
+    button { margin-top: 4px; }
+    .hint { opacity: 0.7; font-size: 11px; margin: 4px 0 8px; }
+    #log { font: 12px ui-monospace, monospace; max-height: 110px; overflow-y: auto; margin-bottom: 8px; }
+    #log .ok { color: #3a9d5d; }
+    #log .err { color: #d0473c; }
+    #state { font: 12px ui-monospace, monospace; white-space: pre-wrap; word-break: break-word; margin: 0; }
+  </style>
+</head>
+<body>
+  <p id="gm-only" hidden>This panel is for the GM.</p>
+  <div id="main" hidden>
+    <form id="commands">
+      <label for="input"><h1>Commands (one per line)</h1></label>
+      <textarea id="input" spellcheck="false" placeholder="move Goblin Archer 12,7&#10;init Goblin Archer 15"></textarea>
+      <button type="submit">Run (Ctrl+Enter)</button>
+      <div class="hint">move / copy &lt;token&gt; col,row · hide / show · lock / unlock · init &lt;token&gt; &lt;roll|off&gt; · focus. Name a token by its name or its @id.</div>
+    </form>
+    <div id="log" aria-live="polite"></div>
+    <pre id="state">Loading…</pre>
+  </div>
+  <script type="module" src="panel.js"></script>
+</body>
+</html>

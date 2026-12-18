@@ -1,0 +1,265 @@
+// The panel page Owlbear shows when you click the extension's toolbar button.
+// It lists every token by grid square and runs the commands typed in the box.
+
+import OBR, { isImage } from "@owlbear-rodeo/sdk";
+import {
+  INIT_KEY,
+  TOKEN_LAYERS,
+  displayName,
+  shortId,
+  gridOrigin,
+  boundsToSquare,
+  moveDelta,
+  parseCommand,
+  resolveTarget,
+  formatToken,
+} from "./logic.js";
+
+const $ = (id) => document.getElementById(id);
+const stateEl = $("state");
+const logEl = $("log");
+const formEl = $("commands");
+const inputEl = $("input");
+const gmOnlyEl = $("gm-only");
+const mainEl = $("main");
+
+/** The latest reading of the scene; commands work from this. */
+let snapshot = null;
+
+function log(message, ok = true) {
+  const line = document.createElement("div");
+  line.className = ok ? "ok" : "err";
+  line.textContent = (ok ? "OK: " : "FAILED: ") + message;
+  logEl.prepend(line);
+  while (logEl.childElementCount > 30) logEl.lastElementChild.remove();
+}
+
+async function readScene() {
+  if (!(await OBR.scene.isReady())) return { ready: false };
+
+  const [items, dpi, scale, measurement, gridType] = await Promise.all([
+    OBR.scene.items.getItems(),
+    OBR.scene.grid.getDpi(),
+    OBR.scene.grid.getScale(),
+    OBR.scene.grid.getMeasurement(),
+    OBR.scene.grid.getType(),
+  ]);
+
+  // The biggest image on the map layer counts as "the map".
+  const maps = items.filter((i) => i.layer === "MAP" && isImage(i));
+  let map = null;
+  let mapBounds = null;
+  for (const m of maps) {
+    const b = await OBR.scene.items.getItemBounds([m.id]);
+    if (!mapBounds || b.width * b.height > mapBounds.width * mapBounds.height) {
+      map = m;
+      mapBounds = b;
+    }
+  }
+  const origin = gridOrigin(mapBounds, dpi);
+
+  const tokenItems = items.filter((i) => TOKEN_LAYERS.includes(i.layer) && isImage(i));
+  const tokens = await Promise.all(
+    tokenItems.map(async (item) => {
+      const bounds = await OBR.scene.items.getItemBounds([item.id]);
+      const init = item.metadata[INIT_KEY];
+      return {
+        id: item.id,
+        name: displayName(item),
+        layer: item.layer,
+        visible: item.visible,
+        locked: item.locked,
+        init: init ? init.count : undefined,
+        initActive: init ? Boolean(init.active) : false,
+        bounds,
+        ...boundsToSquare(bounds, origin, dpi),
+      };
+    }),
+  );
+  tokens.sort((a, b) => a.layer.localeCompare(b.layer) || a.row - b.row || a.col - b.col);
+
+  return {
+    ready: true,
+    dpi,
+    scale: scale.raw,
+    measurement,
+    gridType,
+    origin,
+    map: map
+      ? {
+          name: displayName(map),
+          cols: Math.round(mapBounds.width / dpi),
+          rows: Math.round(mapBounds.height / dpi),
+        }
+      : null,
+    tokens,
+  };
+}
+
+function render(s) {
+  if (!s.ready) {
+    stateEl.textContent = "No scene is open.";
+    return;
+  }
+  const lines = [
+    `GRID: ${s.gridType}, ${s.scale} squares, ${s.dpi} px per square, diagonals ${s.measurement}`,
+    s.map
+      ? `MAP: "${s.map.name}", ${s.map.cols} x ${s.map.rows} squares (col 1 row 1 = top-left)`
+      : "MAP: none (squares counted from the scene origin)",
+    `TOKENS: ${s.tokens.length} (col/row = top-left square of the token)`,
+    ...s.tokens.map(formatToken),
+  ];
+  stateEl.textContent = lines.join("\n");
+}
+
+let refreshTimer = null;
+function scheduleRefresh() {
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(refresh, 150);
+}
+
+async function refresh() {
+  try {
+    snapshot = await readScene();
+    render(snapshot);
+  } catch (err) {
+    stateEl.textContent = "Couldn't read the scene: " + err.message;
+  }
+}
+
+async function runCommand(cmd) {
+  if (!snapshot || !snapshot.ready) throw new Error("no scene is open");
+  const found = resolveTarget(cmd.target, snapshot.tokens);
+  if (found.error) throw new Error(found.error);
+  const tok = found.token;
+  const label = `${tok.name} (@${shortId(tok.id)})`;
+  const { dpi, origin } = snapshot;
+
+  switch (cmd.verb) {
+    case "move": {
+      const d = moveDelta(tok.bounds, origin, dpi, cmd.col, cmd.row);
+      await OBR.scene.items.updateItems([tok.id], (drafts) => {
+        for (const item of drafts) {
+          item.position.x += d.x;
+          item.position.y += d.y;
+        }
+      });
+      return `moved ${label} to col ${cmd.col} row ${cmd.row}`;
+    }
+    case "copy": {
+      const [source] = await OBR.scene.items.getItems([tok.id]);
+      const d = moveDelta(tok.bounds, origin, dpi, cmd.col, cmd.row);
+      const copy = structuredClone(source);
+      copy.id = crypto.randomUUID();
+      copy.position = { x: source.position.x + d.x, y: source.position.y + d.y };
+      delete copy.attachedTo;
+      delete copy.metadata[INIT_KEY];
+      await OBR.scene.items.addItems([copy]);
+      return `copied ${label} to col ${cmd.col} row ${cmd.row} (new @${shortId(copy.id)})`;
+    }
+    case "hide":
+    case "show": {
+      const visible = cmd.verb === "show";
+      await OBR.scene.items.updateItems([tok.id], (drafts) => {
+        for (const item of drafts) item.visible = visible;
+      });
+      return `${visible ? "showed" : "hid"} ${label}`;
+    }
+    case "lock":
+    case "unlock": {
+      const locked = cmd.verb === "lock";
+      await OBR.scene.items.updateItems([tok.id], (drafts) => {
+        for (const item of drafts) item.locked = locked;
+      });
+      return `${locked ? "locked" : "unlocked"} ${label}`;
+    }
+    case "init": {
+      await OBR.scene.items.updateItems([tok.id], (drafts) => {
+        for (const item of drafts) {
+          if (cmd.value === "off") {
+            delete item.metadata[INIT_KEY];
+          } else {
+            const old = item.metadata[INIT_KEY];
+            item.metadata[INIT_KEY] = { count: cmd.value, active: old ? Boolean(old.active) : false };
+          }
+        }
+      });
+      return cmd.value === "off"
+        ? `took ${label} out of initiative`
+        : `set ${label} initiative to ${cmd.value}`;
+    }
+    case "focus": {
+      await OBR.viewport.animateToBounds(tok.bounds);
+      return `zoomed your view to ${label} (players' views don't change)`;
+    }
+    default:
+      throw new Error(`unknown command ${cmd.verb}`);
+  }
+}
+
+async function runAll(text) {
+  for (const line of text.split("\n")) {
+    const cmd = parseCommand(line);
+    if (cmd === null) continue;
+    if (cmd.error) {
+      log(`${line.trim()}: ${cmd.error}`, false);
+      continue;
+    }
+    try {
+      log(await runCommand(cmd));
+      // Re-read so the next line sees the change (positions, new copies).
+      snapshot = await readScene();
+    } catch (err) {
+      log(`${line.trim()}: ${err.message}`, false);
+    }
+  }
+  render(snapshot);
+}
+
+formEl.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const text = inputEl.value;
+  inputEl.value = "";
+  await runAll(text);
+});
+
+// Ctrl+Enter runs the box too.
+inputEl.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+    event.preventDefault();
+    formEl.requestSubmit();
+  }
+});
+
+let unsubscribers = [];
+async function applyRole() {
+  const role = await OBR.player.getRole();
+  const isGM = role === "GM";
+  gmOnlyEl.hidden = isGM;
+  mainEl.hidden = !isGM;
+  unsubscribers.forEach((u) => u());
+  unsubscribers = [];
+  if (!isGM) {
+    // Players never get the list: it would show hidden tokens.
+    snapshot = null;
+    stateEl.textContent = "";
+    return;
+  }
+  unsubscribers.push(
+    OBR.scene.items.onChange(scheduleRefresh),
+    OBR.scene.grid.onChange(scheduleRefresh),
+    OBR.scene.onReadyChange(scheduleRefresh),
+  );
+  await refresh();
+}
+
+OBR.onReady(() => {
+  applyRole();
+  let lastRole = null;
+  OBR.player.onChange((player) => {
+    if (player.role !== lastRole) {
+      lastRole = player.role;
+      applyRole();
+    }
+  });
+});

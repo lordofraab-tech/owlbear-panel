@@ -1,0 +1,50 @@
+# Table Panel (Owlbear Rodeo extension)
+
+A GM panel for Owlbear Rodeo. It lists every token in the open scene by grid square and runs simple typed commands, so tokens can be placed exactly without dragging.
+
+It's built so Claude (through Claude in Chrome) can read the board as text and move things reliably. It works just as well by hand.
+
+## What the panel shows
+
+```
+GRID: SQUARE, 5ft squares, 150 px per square, diagonals ALTERNATING
+MAP: "Crypt Level 1", 32 x 30 squares (col 1 row 1 = top-left)
+TOKENS: 2 (col/row = top-left square of the token)
+@3f9a1c | Goblin Archer | col 12 row 7 | 1x1 | CHARACTER | init 15
+@b20e44 | Mimic | col 4 row 18 | 1x1 | PROP | HIDDEN
+```
+
+- Squares are counted from the map's top-left square, which is col 1, row 1.
+- A token's col/row is the top-left square it covers, so a 3x3 token at col 10 row 4 covers cols 10–12 and rows 4–6.
+- Only the GM sees the list. Players see "This panel is for the GM", because the list includes hidden tokens.
+
+## Commands
+
+One per line. Press **Run** or Ctrl+Enter.
+
+| Command | What it does |
+|---|---|
+| `move <token> <col>,<row>` | Moves the token so its top-left square is there |
+| `copy <token> <col>,<row>` | Adds a copy of a token already in the scene |
+| `hide <token>` / `show <token>` | Hides or shows the token from players |
+| `lock <token>` / `unlock <token>` | Locks or unlocks it |
+| `init <token> <roll>` / `init <token> off` | Sets or clears its number in Owlbear's Initiative Tracker |
+| `focus <token>` | Zooms your own view to the token (players' views don't change) |
+
+`<token>` is the token's name (case doesn't matter, and the start of a name works if only one token matches) or `@` plus the start of its id from the list. When two tokens share a name, use the id.
+
+## Install in Owlbear
+
+1. In Owlbear Rodeo, open your profile, then **Extensions → Add Custom Extension**.
+2. Paste `https://lordofraab-tech.github.io/owlbear-panel/manifest.json`.
+3. In a room, open the extensions menu and turn on **Table Panel**. Its grid icon appears in the top-left toolbar.
+
+## Develop
+
+```bash
+npm install
+npm test        # logic tests (Node's built-in test runner)
+npm run build   # bundles src/ into docs/, which GitHub Pages serves
+```
+
+`docs/` is committed on purpose: GitHub Pages serves the built files from it. After changing `src/`, run the build and commit `docs/` too.

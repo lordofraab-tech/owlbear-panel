@@ -1,0 +1,17 @@
+{
+  "name": "owlbear-table-panel",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Owlbear Rodeo extension: a GM panel that lists tokens by grid square and runs simple text commands.",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@owlbear-rodeo/sdk": "3.1.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}
