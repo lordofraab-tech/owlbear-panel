@@ -66,16 +66,19 @@ def condition(hp, max_hp):
     return "barely standing"
 
 
-def attack(monster, routine, vs=None, vs_touch=None, rng=RNG):
-    """Rolls each attack in a routine. Returns printable lines."""
+def attack(monster, routine, vs=None, vs_touch=None, rng=RNG, start=1):
+    """Rolls a routine's attacks from number `start` on, stopping after a near
+    miss: the player may get a reaction (Crane Riposte, say) and rolls it
+    before the rest. Returns printable lines."""
     lines = []
-    for atk in monster["attacks"][routine]:
+    attacks = monster["attacks"][routine]
+    for n, atk in enumerate(attacks[start - 1:], start):
         d20 = rng.randint(1, 20)
         total = d20 + atk["bonus"]
         target = vs_touch if atk.get("touch") and vs_touch is not None else vs
         threat_min = atk.get("crit", [20, 2])[0]
         mult = atk.get("crit", [20, 2])[1]
-        line = f"{atk['name']}: d20 {d20} + {atk['bonus']} = {total}"
+        line = f"#{n} {atk['name']}: d20 {d20} + {atk['bonus']} = {total}"
         hit = None
         if d20 == 1:
             hit, verdict = False, "MISS (natural 1)"
@@ -108,6 +111,9 @@ def attack(monster, routine, vs=None, vs_touch=None, rng=RNG):
             elif atk.get("rider"):
                 line += " | " + fill(atk["rider"], rng)
         lines.append(line)
+        if "NEAR MISS" in line and n < len(attacks):
+            lines.append(f"PAUSE: let the player roll their reaction first; then continue with --from {n + 1}")
+            break
     return lines
 
 
@@ -143,6 +149,7 @@ def main(argv=None):
     a.add_argument("routine")
     a.add_argument("--vs", type=int, help="target AC")
     a.add_argument("--vs-touch", type=int, help="target touch AC, for touch attacks")
+    a.add_argument("--from", dest="start", type=int, default=1, help="continue the routine from this attack")
     h = sub.add_parser("hit")
     h.add_argument("monster")
     h.add_argument("amounts", type=int, nargs="+")
@@ -180,7 +187,7 @@ def main(argv=None):
         if args.routine not in m["attacks"]:
             sys.exit(f"{name} has no routine {args.routine!r}; has: {', '.join(m['attacks'])}")
         print(f"{name}, {args.routine}:")
-        for line in attack(m, args.routine, args.vs, args.vs_touch):
+        for line in attack(m, args.routine, args.vs, args.vs_touch, start=args.start):
             print("  " + line)
     elif args.cmd == "hit":
         name = find(args.monster)

@@ -51,13 +51,23 @@ class Attacks(unittest.TestCase):
     def setUp(self):
         self.golem = copy.deepcopy(EXAMPLE["monsters"]["Golem A"])
 
-    def test_near_miss_and_hit(self):
-        # Two slams: 14+19=33 vs 36 (miss by 3), then 19+19=38 (hit) for 7+7+8 = 22.
-        lines = encounter.attack(self.golem, "full", vs=36, rng=FixedRng(14, 19, 7, 7, 4))
+    def test_near_miss_pauses_the_routine(self):
+        # Slam 1: 14+19=33 vs 36, a miss by 3: stop so the player can riposte.
+        lines = encounter.attack(self.golem, "full", vs=36, rng=FixedRng(14))
+        self.assertIn("#1 slam", lines[0])
         self.assertIn("MISS vs 36 by 3 -- NEAR MISS", lines[0])
-        self.assertIn("HIT vs 36", lines[1])
-        self.assertIn("= 22", lines[1])
-        self.assertIn("+4 acid", lines[1])
+        self.assertIn("--from 2", lines[1])
+        self.assertEqual(len(lines), 2)
+        # Then slam 2: 19+19=38 hits for 7+7+8 = 22.
+        lines = encounter.attack(self.golem, "full", vs=36, rng=FixedRng(19, 7, 7, 4), start=2)
+        self.assertIn("#2 slam", lines[0])
+        self.assertIn("HIT vs 36", lines[0])
+        self.assertIn("= 22", lines[0])
+        self.assertIn("+4 acid", lines[0])
+
+    def test_near_miss_on_last_attack_needs_no_pause(self):
+        lines = encounter.attack(self.golem, "slam", vs=36, rng=FixedRng(14))
+        self.assertEqual(len(lines), 1)
 
     def test_wide_miss_is_not_near(self):
         lines = encounter.attack(self.golem, "slam", vs=36, rng=FixedRng(2))

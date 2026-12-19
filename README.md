@@ -60,7 +60,7 @@ python3 tools/encounter.py encounters/lab.json hit "Golem B" 36 34 --type bludge
 python3 tools/encounter.py encounters/lab.json status
 ```
 
-`attack` rolls every attack in the routine, says hit or miss against the AC given, flags misses by 4 or less (for Crane Riposte and similar), rolls damage, crit confirmations and riders. `hit` applies damage with DR (skipped when `--type` names something that bypasses it), saves the new HP, and says how hurt the monster looks in words you can tell players. The output shows the numbers, so it's for the GM.
+`attack` rolls every attack in the routine, says hit or miss against the AC given, flags misses by 4 or less (for Crane Riposte and similar) and stops there so the player can roll their reaction before the rest (continue with `--from N`), rolls damage, crit confirmations and riders. `hit` applies damage with DR (skipped when `--type` names something that bypasses it), saves the new HP, and says how hurt the monster looks in words you can tell players. The output shows the numbers, so it's for the GM.
 
 ## Install in Owlbear
 
