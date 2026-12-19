@@ -1,6 +1,6 @@
 {
   "name": "owlbear-table-panel",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "description": "Owlbear Rodeo extension: a GM panel that lists tokens by grid square and runs simple text commands.",
   "type": "module",

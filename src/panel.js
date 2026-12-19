@@ -137,6 +137,7 @@ async function scheduleRefresh() {
 }
 
 async function refresh() {
+  stats.refreshes += 1;
   try {
     snapshot = await readScene();
     render(snapshot);
@@ -326,7 +327,7 @@ window.addEventListener("message", async (event) => {
   if (mainEl.hidden) return; // not the GM
   const reply = (extra) =>
     window.parent.postMessage(
-      { tablePanel: "reply", id: data.id, version: $("version").textContent, ...extra },
+      { tablePanel: "reply", id: data.id, version: $("version").textContent, stats, ...extra },
       event.origin,
     );
   try {
@@ -358,29 +359,34 @@ inputEl.addEventListener("keydown", (event) => {
   }
 });
 
-let unsubscribers = [];
+// Subscribe once and never unsubscribe: the SDK's unsubscribe tells Owlbear
+// to stop sending item changes to this whole extension, not just to one
+// listener, so re-subscribing on every role check left the list without
+// change events. The handlers check the role instead.
+let isGM = false;
+const stats = { changeEvents: 0, refreshes: 0 };
+function onSceneChange() {
+  stats.changeEvents += 1;
+  if (isGM) scheduleRefresh();
+}
+
 async function applyRole() {
-  const role = await OBR.player.getRole();
-  const isGM = role === "GM";
+  isGM = (await OBR.player.getRole()) === "GM";
   gmOnlyEl.hidden = isGM;
   mainEl.hidden = !isGM;
-  unsubscribers.forEach((u) => u());
-  unsubscribers = [];
   if (!isGM) {
     // Players never get the list: it would show hidden tokens.
     snapshot = null;
     stateEl.textContent = "";
     return;
   }
-  unsubscribers.push(
-    OBR.scene.items.onChange(scheduleRefresh),
-    OBR.scene.grid.onChange(scheduleRefresh),
-    OBR.scene.onReadyChange(scheduleRefresh),
-  );
   await refresh();
 }
 
 OBR.onReady(() => {
+  OBR.scene.items.onChange(onSceneChange);
+  OBR.scene.grid.onChange(onSceneChange);
+  OBR.scene.onReadyChange(onSceneChange);
   applyRole();
   let lastRole = null;
   OBR.player.onChange((player) => {

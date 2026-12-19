@@ -1,13 +1,13 @@
 {
   "name": "Table Panel",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "manifest_version": 1,
   "description": "Owlbear Rodeo extension: a GM panel that lists tokens by grid square and runs simple text commands.",
   "icon": "https://lordofraab-tech.github.io/owlbear-panel/icon.svg",
   "action": {
     "title": "Table Panel",
     "icon": "https://lordofraab-tech.github.io/owlbear-panel/icon.svg",
-    "popover": "https://lordofraab-tech.github.io/owlbear-panel/index.html?v=mxtrm0uf",
+    "popover": "https://lordofraab-tech.github.io/owlbear-panel/index.html?v=mxtrpf3q",
     "width": 440,
     "height": 640
   }

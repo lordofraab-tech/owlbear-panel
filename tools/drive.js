@@ -32,5 +32,6 @@ window.tablePanel = async function tablePanel(text, { wait = true, timeoutMs = 2
   );
   if (!wait) return "sent";
   const d = await reply;
-  return [`(panel ${d.version})`, ...d.results, "", d.state].join("\n");
+  const seen = d.stats ? `, ${d.stats.changeEvents} change events seen` : "";
+  return [`(panel ${d.version}${seen})`, ...d.results, "", d.state].join("\n");
 };
