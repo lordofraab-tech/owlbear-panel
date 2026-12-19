@@ -8,8 +8,16 @@ encounter.example.json). Then, mid-fight:
   encounter.py FILE attack "Golem A" full --vs 36 [--vs-touch 27]
                                                  roll an attack routine; hit / miss /
                                                  near miss (by 4 or less) against an AC
+  encounter.py FILE attack "Golem A" full --vs Brannoc
+                                                 the same, against a PC listed under
+                                                 "pcs" in FILE (their AC, touch AC, and
+                                                 whether a near miss gives them a reaction)
+      --from N / --to N   roll only part of the routine, e.g. to split it
+                          between two targets: --to 1, then --from 2
+      --no-pause          don't stop at a near miss (the target has no reaction)
   encounter.py FILE hit "Golem A" 31 34 --type bludgeoning
                                                  apply damage (DR handled), track HP
+  encounter.py FILE heal "Golem A" 5             give HP back (regeneration, healing)
   encounter.py FILE status                       every monster's HP and condition
   encounter.py FILE roll 1d100                   any dice expression
 
@@ -66,13 +74,17 @@ def condition(hp, max_hp):
     return "barely standing"
 
 
-def attack(monster, routine, vs=None, vs_touch=None, rng=RNG, start=1):
-    """Rolls a routine's attacks from number `start` on, stopping after a near
-    miss: the player may get a reaction (Crane Riposte, say) and rolls it
-    before the rest. Returns printable lines."""
+def attack(monster, routine, vs=None, vs_touch=None, rng=RNG, start=1, stop=None,
+           pause=True, reaction=None):
+    """Rolls a routine's attacks numbered `start` to `stop` (default: the
+    last). With `pause`, stops after a near miss so the player can roll a
+    reaction (Crane Riposte, say) before the rest. Returns printable lines."""
     lines = []
     attacks = monster["attacks"][routine]
-    for n, atk in enumerate(attacks[start - 1:], start):
+    last = len(attacks) if stop is None else stop
+    if not 1 <= start <= last <= len(attacks):
+        raise ValueError(f"{routine} has attacks 1 to {len(attacks)}; asked for {start} to {last}")
+    for n, atk in enumerate(attacks[start - 1:last], start):
         d20 = rng.randint(1, 20)
         total = d20 + atk["bonus"]
         target = vs_touch if atk.get("touch") and vs_touch is not None else vs
@@ -111,8 +123,9 @@ def attack(monster, routine, vs=None, vs_touch=None, rng=RNG, start=1):
             elif atk.get("rider"):
                 line += " | " + fill(atk["rider"], rng)
         lines.append(line)
-        if "NEAR MISS" in line and n < len(attacks):
-            lines.append(f"PAUSE: let the player roll their reaction first; then continue with --from {n + 1}")
+        if pause and "NEAR MISS" in line and n < last:
+            what = f" ({reaction})" if reaction else ""
+            lines.append(f"PAUSE: let the player roll their reaction first{what}; then continue with --from {n + 1}")
             break
     return lines
 
@@ -138,6 +151,29 @@ def apply_hits(monster, amounts, dmg_type=None):
     return lines
 
 
+def heal(monster, amount):
+    """Gives back HP, up to the maximum. Returns a printable line."""
+    before = monster["hp"]
+    monster["hp"] = min(monster["max_hp"], max(before, 0) + amount)
+    return (f"healed {monster['hp'] - max(before, 0)}; HP {monster['hp']}/{monster['max_hp']}"
+            f" ({condition(monster['hp'], monster['max_hp'])})")
+
+
+def target_of(enc, vs, vs_touch, no_pause):
+    """--vs is an AC or a PC's name from the file's "pcs". Returns
+    (ac, touch_ac, pause, reaction, label)."""
+    if vs is None or re.fullmatch(r"-?\d+", vs):
+        ac = None if vs is None else int(vs)
+        return ac, vs_touch, not no_pause, None, f"AC {ac}" if ac is not None else "no AC"
+    pcs = enc.get("pcs", {})
+    for name, pc in pcs.items():
+        if name.lower() == vs.lower():
+            reaction = pc.get("reacts")
+            touch = vs_touch if vs_touch is not None else pc.get("touch")
+            return pc["ac"], touch, bool(reaction) and not no_pause, reaction or None, name
+    sys.exit(f"--vs {vs!r} is not a number or a PC in the file; PCs: {', '.join(pcs) or 'none'}")
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("file")
@@ -147,13 +183,18 @@ def main(argv=None):
     a = sub.add_parser("attack")
     a.add_argument("monster")
     a.add_argument("routine")
-    a.add_argument("--vs", type=int, help="target AC")
+    a.add_argument("--vs", help='target AC, or a PC\'s name from the file\'s "pcs"')
     a.add_argument("--vs-touch", type=int, help="target touch AC, for touch attacks")
     a.add_argument("--from", dest="start", type=int, default=1, help="continue the routine from this attack")
+    a.add_argument("--to", dest="stop", type=int, help="stop after this attack")
+    a.add_argument("--no-pause", action="store_true", help="don't stop at a near miss")
     h = sub.add_parser("hit")
     h.add_argument("monster")
     h.add_argument("amounts", type=int, nargs="+")
     h.add_argument("--type", help="damage type or material, e.g. bludgeoning, adamantine")
+    hl = sub.add_parser("heal")
+    hl.add_argument("monster")
+    hl.add_argument("amount", type=int)
     r = sub.add_parser("roll")
     r.add_argument("expr")
     args = p.parse_args(argv)
@@ -186,14 +227,25 @@ def main(argv=None):
         m = monsters[name]
         if args.routine not in m["attacks"]:
             sys.exit(f"{name} has no routine {args.routine!r}; has: {', '.join(m['attacks'])}")
-        print(f"{name}, {args.routine}:")
-        for line in attack(m, args.routine, args.vs, args.vs_touch, start=args.start):
+        ac, touch, pause, reaction, label = target_of(enc, args.vs, args.vs_touch, args.no_pause)
+        try:
+            lines = attack(m, args.routine, ac, touch, start=args.start, stop=args.stop,
+                           pause=pause, reaction=reaction)
+        except ValueError as e:
+            sys.exit(str(e))
+        print(f"{name}, {args.routine}, vs {label}:")
+        for line in lines:
             print("  " + line)
     elif args.cmd == "hit":
         name = find(args.monster)
         print(f"{name}:")
         for line in apply_hits(monsters[name], args.amounts, args.type):
             print("  " + line)
+        with open(args.file, "w") as f:
+            json.dump(enc, f, indent=2)
+    elif args.cmd == "heal":
+        name = find(args.monster)
+        print(f"{name}: {heal(monsters[name], args.amount)}")
         with open(args.file, "w") as f:
             json.dump(enc, f, indent=2)
     return 0

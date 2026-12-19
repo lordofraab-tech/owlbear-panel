@@ -4,6 +4,7 @@
 import OBR, { isImage, buildImage } from "@owlbear-rodeo/sdk";
 import {
   INIT_KEY,
+  NOTE_KEY,
   TOKEN_LAYERS,
   displayName,
   shortId,
@@ -74,6 +75,7 @@ async function readScene() {
         locked: item.locked,
         init: init ? init.count : undefined,
         initActive: init ? Boolean(init.active) : false,
+        note: typeof item.metadata[NOTE_KEY] === "string" ? item.metadata[NOTE_KEY] : "",
         bounds,
         ...boundsToSquare(bounds, origin, dpi),
       };
@@ -243,6 +245,24 @@ async function runCommand(cmd) {
         for (const item of drafts) item.locked = locked;
       });
       return `${locked ? "locked" : "unlocked"} ${label}`;
+    }
+    case "delete": {
+      // Take anything attached to the token (its label, a status ring) with it.
+      const all = await OBR.scene.items.getItems();
+      const attached = all.filter((i) => i.attachedTo === tok.id).map((i) => i.id);
+      await OBR.scene.items.deleteItems([tok.id, ...attached]);
+      return `deleted ${label}`;
+    }
+    case "note": {
+      // Kept in the token's metadata, which Owlbear never draws, so players
+      // don't see it on screen. (It isn't encrypted: don't put secrets in it.)
+      await OBR.scene.items.updateItems([tok.id], (drafts) => {
+        for (const item of drafts) {
+          if (cmd.value) item.metadata[NOTE_KEY] = cmd.value;
+          else delete item.metadata[NOTE_KEY];
+        }
+      });
+      return cmd.value ? `noted on ${label}: ${cmd.value}` : `cleared the note on ${label}`;
     }
     case "init": {
       await OBR.scene.items.updateItems([tok.id], (drafts) => {

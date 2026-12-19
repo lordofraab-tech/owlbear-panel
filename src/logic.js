@@ -7,6 +7,9 @@
 /** Metadata key used by Owlbear's built-in Initiative Tracker extension. */
 export const INIT_KEY = "rodeo.owlbear.initiative-tracker/metadata";
 
+/** Where the panel keeps a token's GM-only note (players' screens never show it). */
+export const NOTE_KEY = "com.github.lordofraab-tech.owlbear-panel/note";
+
 /** Layers that hold tokens the panel lists and can act on. */
 export const TOKEN_LAYERS = ["CHARACTER", "MOUNT", "PROP"];
 
@@ -79,7 +82,10 @@ const COORDS = /\s+(-?\d+)\s*,\s*(-?\d+)\s*$/;
  *   move <token> <col>,<row>
  *   copy <token> <col>,<row>
  *   hide <token> | show <token> | lock <token> | unlock <token>
+ *   delete <token>   (or remove)
  *   init <token> <number|off>
+ *   label <token> = <text> | label <token> off
+ *   note <token> = <text> | note <token> off
  *   focus <token>
  *
  * <token> is a name (case doesn't matter) or @ plus the start of its id.
@@ -105,23 +111,25 @@ export function parseCommand(line) {
     if (!target) return { error: `${verb}: which token?` };
     return { verb, target, col: Number(m[1]), row: Number(m[2]) };
   }
-  if (["hide", "show", "lock", "unlock", "focus"].includes(verb)) {
+  if (verb === "remove") return parseCommand("delete " + rest);
+  if (["hide", "show", "lock", "unlock", "focus", "delete"].includes(verb)) {
     if (!rest) return { error: `${verb}: which token?` };
     return { verb, target: rest };
   }
-  if (verb === "label") {
-    // label <token> = <text>   or   label <token> off
+  if (verb === "label" || verb === "note") {
+    // label <token> = <text>   or   label <token> off   (note works the same)
+    const example = verb === "label" ? "Bandit A" : "flying 30 ft up";
     const eq = rest.indexOf("=");
     if (eq !== -1) {
       const target = rest.slice(0, eq).trim();
       const value = rest.slice(eq + 1).trim();
-      if (!target) return { error: "label: which token?" };
-      if (!value) return { error: 'label: put the new label after "=", or use "label <token> off"' };
+      if (!target) return { error: `${verb}: which token?` };
+      if (!value) return { error: `${verb}: put the text after "=", or use "${verb} <token> off"` };
       return { verb, target, value };
     }
     const off = rest.match(/\s+off$/i);
     if (off && rest.slice(0, off.index).trim()) return { verb, target: rest.slice(0, off.index).trim(), value: "" };
-    return { error: 'label: write "label Goblin = Bandit A" or "label Goblin off"' };
+    return { error: `${verb}: write "${verb} Goblin = ${example}" or "${verb} Goblin off"` };
   }
   if (verb === "init") {
     const m = rest.match(/\s+(-?\d+(?:\.\d+)?|off)$/i);
@@ -130,7 +138,7 @@ export function parseCommand(line) {
     if (!target) return { error: "init: which token?" };
     return { verb, target, value: m[1].toLowerCase() };
   }
-  return { error: `Unknown command "${verb}". Try add, move, copy, hide, show, lock, unlock, init, label or focus.` };
+  return { error: `Unknown command "${verb}". Try add, move, copy, hide, show, lock, unlock, delete, init, label, note or focus.` };
 }
 
 /**
@@ -171,5 +179,6 @@ export function formatToken(tok) {
     `${tok.w}x${tok.h}`,
     tok.layer,
     ...flags,
+    ...(tok.note ? [`note: ${tok.note}`] : []),
   ].join(" | ");
 }

@@ -69,6 +69,24 @@ class Attacks(unittest.TestCase):
         lines = encounter.attack(self.golem, "slam", vs=36, rng=FixedRng(14))
         self.assertEqual(len(lines), 1)
 
+    def test_no_pause_rolls_the_whole_routine(self):
+        # A near miss on slam 1 doesn't stop it when the target has no reaction.
+        lines = encounter.attack(self.golem, "full", vs=36, rng=FixedRng(14, 2), pause=False)
+        self.assertEqual(len(lines), 2)
+        self.assertIn("#2 slam", lines[1])
+
+    def test_pause_names_the_reaction(self):
+        lines = encounter.attack(self.golem, "full", vs=36, rng=FixedRng(14), reaction="Crane Riposte")
+        self.assertIn("(Crane Riposte)", lines[1])
+
+    def test_to_rolls_part_of_a_routine(self):
+        # Attack 1 only, so attack 2 can go at someone else.
+        lines = encounter.attack(self.golem, "full", vs=5, rng=FixedRng(10, 1, 1, 1), stop=1)
+        self.assertEqual(len(lines), 1)
+        self.assertIn("#1 slam", lines[0])
+        with self.assertRaises(ValueError):
+            encounter.attack(self.golem, "full", vs=5, start=2, stop=1)
+
     def test_wide_miss_is_not_near(self):
         lines = encounter.attack(self.golem, "slam", vs=36, rng=FixedRng(2))
         self.assertIn("by 15", lines[0])
@@ -108,6 +126,35 @@ class Damage(unittest.TestCase):
         self.assertEqual(encounter.condition(27, 79), "badly hurt")
         self.assertEqual(encounter.condition(1, 79), "barely standing")
         self.assertEqual(encounter.condition(0, 79), "destroyed")
+
+
+class Targets(unittest.TestCase):
+    def test_pc_by_name(self):
+        ac, touch, pause, reaction, label = encounter.target_of(EXAMPLE, "brannoc", None, False)
+        self.assertEqual((ac, touch, pause, reaction, label), (32, 27, True, "Crane Riposte", "Brannoc"))
+
+    def test_pc_without_reaction_never_pauses(self):
+        _, _, pause, reaction, _ = encounter.target_of(EXAMPLE, "Sela", None, False)
+        self.assertFalse(pause)
+        self.assertIsNone(reaction)
+
+    def test_plain_ac_pauses_unless_told_not_to(self):
+        self.assertTrue(encounter.target_of(EXAMPLE, "25", None, False)[2])
+        self.assertFalse(encounter.target_of(EXAMPLE, "25", None, True)[2])
+
+    def test_unknown_pc(self):
+        with self.assertRaises(SystemExit):
+            encounter.target_of(EXAMPLE, "Nobody", None, False)
+
+
+class Healing(unittest.TestCase):
+    def test_heal_caps_at_max(self):
+        golem = {"hp": 90, "max_hp": 96}
+        self.assertIn("healed 6; HP 96/96", encounter.heal(golem, 10))
+
+    def test_heal_from_below_zero_starts_at_zero(self):
+        golem = {"hp": -4, "max_hp": 96}
+        self.assertIn("HP 5/96", encounter.heal(golem, 5))
 
 
 if __name__ == "__main__":

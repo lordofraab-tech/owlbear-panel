@@ -1,4 +1,8 @@
 {
+  "pcs": {
+    "Brannoc": { "ac": 32, "touch": 27, "reacts": "Crane Riposte" },
+    "Sela": { "ac": 18, "touch": 11 }
+  },
   "monsters": {
     "Golem A": {
       "real": "Alchemical Golem (Bestiary 2)",

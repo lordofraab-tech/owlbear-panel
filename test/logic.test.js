@@ -72,6 +72,13 @@ test("parseCommand", () => {
   assert.ok(parseCommand("move 12,7").error);
   assert.ok(parseCommand("init Goblin").error);
   assert.ok(parseCommand("teleport Goblin").error);
+  assert.deepEqual(parseCommand("delete Beast A"), { verb: "delete", target: "Beast A" });
+  assert.deepEqual(parseCommand("remove @ab12"), { verb: "delete", target: "@ab12" });
+  assert.ok(parseCommand("delete").error);
+  assert.deepEqual(parseCommand("note Ogre = flying 30 ft up"), { verb: "note", target: "Ogre", value: "flying 30 ft up" });
+  assert.deepEqual(parseCommand("note Ogre off"), { verb: "note", target: "Ogre", value: "" });
+  assert.deepEqual(parseCommand("label Ogre = Brute"), { verb: "label", target: "Ogre", value: "Brute" });
+  assert.match(parseCommand("note Ogre").error, /note Goblin = /);
 });
 
 test("resolveTarget", () => {
@@ -118,6 +125,9 @@ test("label: parse, find by either name, list both", () => {
 
   const line = formatToken({ id: "aaaa1111", name: "Golem B", realName: "Flesh Golem", col: 12, row: 15, w: 2, h: 2, layer: "CHARACTER", visible: true, locked: false });
   assert.match(line, /Golem B \[Flesh Golem\]/);
-  const plain = formatToken({ id: "dddd4444", name: "Grekkei", realName: "Grekkei", col: 1, row: 1, w: 1, h: 1, layer: "CHARACTER", visible: true, locked: false });
+  const plain = formatToken({ id: "dddd4444", name: "Brannoc", realName: "Brannoc", col: 1, row: 1, w: 1, h: 1, layer: "CHARACTER", visible: true, locked: false });
   assert.doesNotMatch(plain, /\[/);
+  assert.doesNotMatch(plain, /note:/);
+  const noted = formatToken({ id: "eeee5555", name: "Brute", col: 3, row: 3, w: 2, h: 2, layer: "CHARACTER", visible: false, locked: false, note: "flying 30 ft up" });
+  assert.match(noted, /HIDDEN \| note: flying 30 ft up$/);
 });
