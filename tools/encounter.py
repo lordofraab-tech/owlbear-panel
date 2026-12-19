@@ -102,8 +102,8 @@ def attack(monster, routine, vs=None, vs_touch=None, rng=RNG, start=1):
                 confirmed = c != 1 and (c == 20 or target is None or ctotal >= target)
                 line += f" | THREAT: confirm d20 {c} = {ctotal}"
                 if confirmed:
-                    extra = sum(roll(atk["damage"], rng)[0] for _ in range(mult - 1))
-                    line += f" CONFIRMED, x{mult} total {dmg + extra}"
+                    # House rule: roll once and multiply, instead of rolling again.
+                    line += f" CONFIRMED, x{mult} total {dmg * mult}"
                 else:
                     line += " not confirmed"
             if atk.get("riders"):
