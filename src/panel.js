@@ -164,6 +164,14 @@ async function addFromLibrary(cmd) {
   return `added ${displayName(item)} (@${shortId(item.id)}) at col ${cmd.col} row ${cmd.row}`;
 }
 
+/** A token's item and bounds as they are right now, not as of the last refresh. */
+async function liveToken(id) {
+  const [item] = await OBR.scene.items.getItems([id]);
+  if (!item) throw new Error("that token is no longer in the scene");
+  const bounds = await OBR.scene.items.getItemBounds([id]);
+  return { item, bounds };
+}
+
 async function runCommand(cmd) {
   if (!snapshot || !snapshot.ready) throw new Error("no scene is open");
   if (cmd.verb === "add") return addFromLibrary(cmd);
@@ -175,18 +183,24 @@ async function runCommand(cmd) {
 
   switch (cmd.verb) {
     case "move": {
-      const d = moveDelta(tok.bounds, origin, dpi, cmd.col, cmd.row);
+      // Read the token where it is now: someone may have dragged it since the
+      // last refresh. Then set the final position outright, not by adding a
+      // shift to whatever the position is when the update lands.
+      const { item: now, bounds } = await liveToken(tok.id);
+      const d = moveDelta(bounds, origin, dpi, cmd.col, cmd.row);
+      const x = now.position.x + d.x;
+      const y = now.position.y + d.y;
       await OBR.scene.items.updateItems([tok.id], (drafts) => {
         for (const item of drafts) {
-          item.position.x += d.x;
-          item.position.y += d.y;
+          item.position.x = x;
+          item.position.y = y;
         }
       });
       return `moved ${label} to col ${cmd.col} row ${cmd.row}`;
     }
     case "copy": {
-      const [source] = await OBR.scene.items.getItems([tok.id]);
-      const d = moveDelta(tok.bounds, origin, dpi, cmd.col, cmd.row);
+      const { item: source, bounds } = await liveToken(tok.id);
+      const d = moveDelta(bounds, origin, dpi, cmd.col, cmd.row);
       const copy = structuredClone(source);
       copy.id = crypto.randomUUID();
       copy.position = { x: source.position.x + d.x, y: source.position.y + d.y };
@@ -229,7 +243,7 @@ async function runCommand(cmd) {
     case "focus": {
       // Leave 6 squares of room on each side so the area around is visible.
       const pad = 6 * dpi;
-      const b = tok.bounds;
+      const { bounds: b } = await liveToken(tok.id);
       await OBR.viewport.animateToBounds({
         min: { x: b.min.x - pad, y: b.min.y - pad },
         max: { x: b.max.x + pad, y: b.max.y + pad },
@@ -245,6 +259,8 @@ async function runCommand(cmd) {
 }
 
 async function runAll(text) {
+  // Start from the board as it is now, not the last debounced refresh.
+  snapshot = await readScene();
   for (const line of text.split("\n")) {
     const cmd = parseCommand(line);
     if (cmd === null) continue;
