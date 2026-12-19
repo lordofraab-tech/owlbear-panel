@@ -227,6 +227,8 @@ async function runCommand(cmd) {
       copy.position = { x: source.position.x + d.x, y: source.position.y + d.y };
       delete copy.attachedTo;
       delete copy.metadata[INIT_KEY];
+      delete copy.metadata[NOTE_KEY]; // a note like "flying" is about the original
+
       await OBR.scene.items.addItems([copy]);
       return `copied ${label} to col ${cmd.col} row ${cmd.row} (new @${shortId(copy.id)})`;
     }
