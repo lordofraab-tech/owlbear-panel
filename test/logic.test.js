@@ -6,6 +6,7 @@ import {
   moveDelta,
   parseCommand,
   resolveTarget,
+  formatToken,
   displayName,
 } from "../src/logic.js";
 
@@ -97,3 +98,26 @@ test("displayName prefers the label text", () => {
 function pick({ col, row, w, h }) {
   return { col, row, w, h };
 }
+
+test("label: parse, find by either name, list both", () => {
+  assert.deepEqual(parseCommand("label Flesh Golem = Golem B"), { verb: "label", target: "Flesh Golem", value: "Golem B" });
+  assert.deepEqual(parseCommand("label @2d8a = Golem B"), { verb: "label", target: "@2d8a", value: "Golem B" });
+  assert.deepEqual(parseCommand("label Golem B off"), { verb: "label", target: "Golem B", value: "" });
+  assert.ok(parseCommand("label Golem B").error);
+  assert.ok(parseCommand("label = Golem B").error);
+  assert.ok(parseCommand("label Golem B =").error);
+
+  const tokens = [
+    { id: "aaaa1111", name: "Golem B", realName: "Flesh Golem" },
+    { id: "bbbb2222", name: "Golem C", realName: "Flesh Golem" },
+    { id: "cccc3333", name: "Golem A", realName: "Alchemical Golem" },
+  ];
+  assert.equal(resolveTarget("golem b", tokens).token.id, "aaaa1111");
+  assert.equal(resolveTarget("Alchemical", tokens).token.id, "cccc3333");
+  assert.match(resolveTarget("Flesh Golem", tokens).error, /matches 2 tokens/);
+
+  const line = formatToken({ id: "aaaa1111", name: "Golem B", realName: "Flesh Golem", col: 12, row: 15, w: 2, h: 2, layer: "CHARACTER", visible: true, locked: false });
+  assert.match(line, /Golem B \[Flesh Golem\]/);
+  const plain = formatToken({ id: "dddd4444", name: "Grekkei", realName: "Grekkei", col: 1, row: 1, w: 1, h: 1, layer: "CHARACTER", visible: true, locked: false });
+  assert.doesNotMatch(plain, /\[/);
+});

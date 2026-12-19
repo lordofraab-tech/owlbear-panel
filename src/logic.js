@@ -109,6 +109,20 @@ export function parseCommand(line) {
     if (!rest) return { error: `${verb}: which token?` };
     return { verb, target: rest };
   }
+  if (verb === "label") {
+    // label <token> = <text>   or   label <token> off
+    const eq = rest.indexOf("=");
+    if (eq !== -1) {
+      const target = rest.slice(0, eq).trim();
+      const value = rest.slice(eq + 1).trim();
+      if (!target) return { error: "label: which token?" };
+      if (!value) return { error: 'label: put the new label after "=", or use "label <token> off"' };
+      return { verb, target, value };
+    }
+    const off = rest.match(/\s+off$/i);
+    if (off && rest.slice(0, off.index).trim()) return { verb, target: rest.slice(0, off.index).trim(), value: "" };
+    return { error: 'label: write "label Goblin = Bandit A" or "label Goblin off"' };
+  }
   if (verb === "init") {
     const m = rest.match(/\s+(-?\d+(?:\.\d+)?|off)$/i);
     if (!m) return { error: 'init: put the roll last, like "init Goblin 15" or "init Goblin off"' };
@@ -116,7 +130,7 @@ export function parseCommand(line) {
     if (!target) return { error: "init: which token?" };
     return { verb, target, value: m[1].toLowerCase() };
   }
-  return { error: `Unknown command "${verb}". Try add, move, copy, hide, show, lock, unlock, init or focus.` };
+  return { error: `Unknown command "${verb}". Try add, move, copy, hide, show, lock, unlock, init, label or focus.` };
 }
 
 /**
@@ -131,9 +145,11 @@ export function resolveTarget(target, tokens) {
     const prefix = t.slice(1);
     matches = tokens.filter((k) => k.id.toLowerCase().startsWith(prefix));
   } else {
-    matches = tokens.filter((k) => k.name.toLowerCase() === t);
+    // A token answers to its label (what players see) or its GM-only name.
+    const names = (k) => [k.name, k.realName].filter(Boolean).map((n) => n.toLowerCase());
+    matches = tokens.filter((k) => names(k).includes(t));
     if (matches.length === 0) {
-      matches = tokens.filter((k) => k.name.toLowerCase().startsWith(t));
+      matches = tokens.filter((k) => names(k).some((n) => n.startsWith(t)));
     }
   }
   if (matches.length === 1) return { token: matches[0] };
@@ -150,7 +166,7 @@ export function formatToken(tok) {
   if (tok.init !== undefined) flags.push(`init ${tok.init}${tok.initActive ? " (their turn)" : ""}`);
   return [
     `@${shortId(tok.id)}`,
-    tok.name,
+    tok.realName && tok.realName !== tok.name ? `${tok.name} [${tok.realName}]` : tok.name,
     `col ${tok.col} row ${tok.row}`,
     `${tok.w}x${tok.h}`,
     tok.layer,

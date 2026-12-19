@@ -66,6 +66,7 @@ async function readScene() {
       return {
         id: item.id,
         name: displayName(item),
+        realName: (item.name || "").trim(),
         layer: item.layer,
         visible: item.visible,
         locked: item.locked,
@@ -239,6 +240,18 @@ async function runCommand(cmd) {
       return cmd.value === "off"
         ? `took ${label} out of initiative`
         : `set ${label} initiative to ${cmd.value}`;
+    }
+    case "label": {
+      // The label is the text players see under the token; the item's name
+      // stays as the GM-only name, so the panel can show both.
+      await OBR.scene.items.updateItems([tok.id], (drafts) => {
+        for (const item of drafts) {
+          item.text.type = "PLAIN";
+          item.text.plainText = cmd.value;
+          item.text.richText = [{ type: "paragraph", children: [{ text: cmd.value }] }];
+        }
+      });
+      return cmd.value ? `labelled ${label} "${cmd.value}"` : `removed the label from ${label}`;
     }
     case "focus": {
       // Leave 6 squares of room on each side so the area around is visible.

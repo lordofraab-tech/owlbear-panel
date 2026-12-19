@@ -30,6 +30,7 @@ One per line. Press **Run** or Ctrl+Enter.
 | `hide <token>` / `show <token>` | Hides or shows the token from players |
 | `lock <token>` / `unlock <token>` | Locks or unlocks it |
 | `init <token> <roll>` / `init <token> off` | Sets or clears its number in Owlbear's Initiative Tracker |
+| `label <token> = <text>` / `label <token> off` | Sets the label players see under the token (e.g. `label Flesh Golem = Golem B`), so you can name monsters without giving them away. The panel lists it as `Golem B [Flesh Golem]`, and either name works in commands |
 | `focus <token>` | Zooms your own view to the token (players' views don't change) |
 
 `<token>` is the token's name (case doesn't matter, and the start of a name works if only one token matches) or `@` plus the start of its id from the list. When two tokens share a name, use the id.
