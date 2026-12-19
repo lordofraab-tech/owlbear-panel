@@ -1,0 +1,52 @@
+{
+  "monsters": {
+    "Golem A": {
+      "real": "Alchemical Golem (Bestiary 2)",
+      "init": 4,
+      "ac": 23, "touch": 13, "flat": 19,
+      "hp": 96, "max_hp": 96,
+      "dr": { "amount": 10, "bypass": ["adamantine", "bludgeoning"] },
+      "notes": "Immune to magic (sonic works). Non-reach melee hits on it splash the attacker for 1 random energy damage.",
+      "attacks": {
+        "full": [
+          { "name": "slam", "bonus": 19, "damage": "2d8+8", "riders": [
+            "+{1d6} {acid|cold|electricity|fire}",
+            "sickened {1d4} rounds unless Fort DC 16",
+            "entangled {1d4} rounds unless Ref DC 16"
+          ] },
+          { "name": "slam", "bonus": 19, "damage": "2d8+8", "riders": [
+            "+{1d6} {acid|cold|electricity|fire}",
+            "sickened {1d4} rounds unless Fort DC 16",
+            "entangled {1d4} rounds unless Ref DC 16"
+          ] }
+        ],
+        "slam": [
+          { "name": "slam", "bonus": 19, "damage": "2d8+8", "riders": [
+            "+{1d6} {acid|cold|electricity|fire}",
+            "sickened {1d4} rounds unless Fort DC 16",
+            "entangled {1d4} rounds unless Ref DC 16"
+          ] }
+        ],
+        "bomb": [
+          { "name": "bomb (ranged touch, 60 ft)", "bonus": 15, "touch": true, "damage": "8d6",
+            "rider": "{acid|cold|electricity|fire}; 1d6 of that type to creatures adjacent" }
+        ]
+      }
+    },
+    "Golem B": {
+      "real": "Flesh Golem (Bestiary)",
+      "init": -1,
+      "ac": 20, "touch": 8, "flat": 20,
+      "hp": 79, "max_hp": 79,
+      "dr": { "amount": 5, "bypass": ["adamantine"] },
+      "notes": "Immune to magic. Berserk: cumulative 1% per round in combat.",
+      "attacks": {
+        "full": [
+          { "name": "slam", "bonus": 13, "damage": "2d8+5" },
+          { "name": "slam", "bonus": 13, "damage": "2d8+5" }
+        ],
+        "slam": [ { "name": "slam", "bonus": 13, "damage": "2d8+5" } ]
+      }
+    }
+  }
+}

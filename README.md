@@ -47,6 +47,21 @@ tablePanel("add Goblin 12,7", { wait: false })       // add waits on the asset p
 
 The panel only listens to the Owlbear page that hosts it (checked by origin and frame), so other extensions can't send it commands, and it only answers for a GM. It can do nothing the command box can't.
 
+## Running a fight faster
+
+**Stage monsters before play.** Add each fight's monsters ahead of time with `add`, `hide` them and park them at the map's edge. During play one message brings each in (`move Golem A 17,9` then `show Golem A`), with no asset picker. Use `copy` for more of the same monster. Give them neutral labels with `label`.
+
+**Track the fight with [tools/encounter.py](tools/encounter.py).** Write the monsters' stats into a JSON file first (copy [tools/encounter.example.json](tools/encounter.example.json); keep real ones in `encounters/`, which git ignores). Then:
+
+```bash
+python3 tools/encounter.py encounters/lab.json init
+python3 tools/encounter.py encounters/lab.json attack "Golem A" full --vs 36 --vs-touch 27
+python3 tools/encounter.py encounters/lab.json hit "Golem B" 36 34 --type bludgeoning
+python3 tools/encounter.py encounters/lab.json status
+```
+
+`attack` rolls every attack in the routine, says hit or miss against the AC given, flags misses by 4 or less (for Crane Riposte and similar), rolls damage, crit confirmations and riders. `hit` applies damage with DR (skipped when `--type` names something that bypasses it), saves the new HP, and says how hurt the monster looks in words you can tell players. The output shows the numbers, so it's for the GM.
+
 ## Install in Owlbear
 
 1. In Owlbear Rodeo, open your profile, then **Extensions → Add Custom Extension**.

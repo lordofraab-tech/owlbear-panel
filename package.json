@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js && python3 -I -m unittest discover -s test -p 'test_*.py'"
   },
   "dependencies": {
     "@owlbear-rodeo/sdk": "3.1.0"

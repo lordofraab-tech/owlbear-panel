@@ -1,0 +1,104 @@
+import copy
+import json
+import os
+import random
+import sys
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "tools"))
+import encounter  # noqa: E402
+
+with open(os.path.join(HERE, "..", "tools", "encounter.example.json")) as f:
+    EXAMPLE = json.load(f)
+
+
+class FixedRng:
+    """Returns the queued numbers for randint, the first option for choice."""
+
+    def __init__(self, *numbers):
+        self.numbers = list(numbers)
+
+    def randint(self, lo, hi):
+        n = self.numbers.pop(0)
+        assert lo <= n <= hi, (n, lo, hi)
+        return n
+
+    def choice(self, options):
+        return options[0]
+
+
+class Dice(unittest.TestCase):
+    def test_roll(self):
+        self.assertEqual(encounter.roll("2d8+8", FixedRng(3, 5)), (16, [3, 5]))
+        self.assertEqual(encounter.roll("d20", FixedRng(7)), (7, [7]))
+        self.assertEqual(encounter.roll("1d6-1", FixedRng(1)), (0, [1]))
+        self.assertEqual(encounter.roll("5", FixedRng()), (5, []))
+        with self.assertRaises(ValueError):
+            encounter.roll("two dice")
+
+    def test_fill(self):
+        self.assertEqual(encounter.fill("+{1d6} {acid|cold}", FixedRng(4)), "+4 acid")
+
+    def test_ranges(self):
+        rng = random.Random(1)
+        for _ in range(200):
+            total, dice = encounter.roll("8d6", rng)
+            self.assertTrue(8 <= total <= 48 and len(dice) == 8)
+
+
+class Attacks(unittest.TestCase):
+    def setUp(self):
+        self.golem = copy.deepcopy(EXAMPLE["monsters"]["Golem A"])
+
+    def test_near_miss_and_hit(self):
+        # Two slams: 14+19=33 vs 36 (miss by 3), then 19+19=38 (hit) for 7+7+8 = 22.
+        lines = encounter.attack(self.golem, "full", vs=36, rng=FixedRng(14, 19, 7, 7, 4))
+        self.assertIn("MISS vs 36 by 3 -- NEAR MISS", lines[0])
+        self.assertIn("HIT vs 36", lines[1])
+        self.assertIn("= 22", lines[1])
+        self.assertIn("+4 acid", lines[1])
+
+    def test_wide_miss_is_not_near(self):
+        lines = encounter.attack(self.golem, "slam", vs=36, rng=FixedRng(2))
+        self.assertIn("by 15", lines[0])
+        self.assertNotIn("NEAR", lines[0])
+
+    def test_natural_rolls(self):
+        self.assertIn("natural 1", encounter.attack(self.golem, "slam", vs=5, rng=FixedRng(1))[0])
+        # Natural 20 hits a 40 AC; the confirm roll of 1 fails.
+        line = encounter.attack(self.golem, "slam", vs=40, rng=FixedRng(20, 4, 4, 1, 1))[0]
+        self.assertIn("HIT (natural 20)", line)
+        self.assertIn("not confirmed", line)
+
+    def test_touch_attack_uses_touch_ac(self):
+        line = encounter.attack(self.golem, "bomb", vs=36, vs_touch=27, rng=FixedRng(12, *[3] * 8))[0]
+        self.assertIn("HIT vs 27", line)
+        self.assertIn("= 24", line)
+
+
+class Damage(unittest.TestCase):
+    def test_dr_applies_unless_bypassed(self):
+        flesh = copy.deepcopy(EXAMPLE["monsters"]["Golem B"])
+        # The real fight: whip hits of 36, 34, 32 against DR 5/adamantine.
+        lines = encounter.apply_hits(flesh, [36, 34, 32, 34], "bludgeoning")
+        self.assertIn("31 taken", lines[0])
+        self.assertIn("HP 19/79", lines[1])
+        self.assertIn("destroyed", lines[2])
+        self.assertIn("wasted", lines[3])
+
+        alch = copy.deepcopy(EXAMPLE["monsters"]["Golem A"])
+        lines = encounter.apply_hits(alch, [30], "bludgeoning")
+        self.assertIn("30 taken", lines[0])  # bludgeoning gets through
+        lines = encounter.apply_hits(alch, [30], "slashing")
+        self.assertIn("20 taken", lines[0])
+
+    def test_condition_words(self):
+        self.assertEqual(encounter.condition(79, 79), "barely scratched")
+        self.assertEqual(encounter.condition(27, 79), "badly hurt")
+        self.assertEqual(encounter.condition(1, 79), "barely standing")
+        self.assertEqual(encounter.condition(0, 79), "destroyed")
+
+
+if __name__ == "__main__":
+    unittest.main()

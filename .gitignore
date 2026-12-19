@@ -1,1 +1,3 @@
 node_modules/
+# Encounter files for real games (they name the party). The example stays.
+encounters/
