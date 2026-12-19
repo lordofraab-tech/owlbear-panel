@@ -35,6 +35,18 @@ One per line. Press **Run** or Ctrl+Enter.
 
 `<token>` is the token's name (case doesn't matter, and the start of a name works if only one token matches) or `@` plus the start of its id from the list. When two tokens share a name, use the id.
 
+## Driving it from a script
+
+For an assistant (or you, in DevTools) working in the GM's browser, the panel also takes commands as messages, so nothing has to be typed or read off the screen. Paste [tools/drive.js](tools/drive.js) into the Owlbear room page with the panel open, then:
+
+```js
+await tablePanel("move Goblin 12,7\ninit Goblin 15") // results, then the token list
+await tablePanel()                                  // just a fresh token list
+tablePanel("add Goblin 12,7", { wait: false })       // add waits on the asset picker
+```
+
+The panel only listens to the Owlbear page that hosts it (checked by origin and frame), so other extensions can't send it commands, and it only answers for a GM. It can do nothing the command box can't.
+
 ## Install in Owlbear
 
 1. In Owlbear Rodeo, open your profile, then **Extensions → Add Custom Extension**.

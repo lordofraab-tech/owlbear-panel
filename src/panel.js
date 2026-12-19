@@ -27,11 +27,13 @@ const mainEl = $("main");
 let snapshot = null;
 
 function log(message, ok = true) {
+  const text = (ok ? "OK: " : "FAILED: ") + message;
   const line = document.createElement("div");
   line.className = ok ? "ok" : "err";
-  line.textContent = (ok ? "OK: " : "FAILED: ") + message;
+  line.textContent = text;
   logEl.prepend(line);
   while (logEl.childElementCount > 30) logEl.lastElementChild.remove();
+  return text;
 }
 
 async function readScene() {
@@ -97,11 +99,8 @@ async function readScene() {
   };
 }
 
-function render(s) {
-  if (!s.ready) {
-    stateEl.textContent = "No scene is open.";
-    return;
-  }
+function stateText(s) {
+  if (!s || !s.ready) return "No scene is open.";
   const lines = [
     `GRID: ${s.gridType}, ${s.scale} squares, ${s.dpi} px per square, diagonals ${s.measurement}`,
     s.map
@@ -110,13 +109,31 @@ function render(s) {
     `TOKENS: ${s.tokens.length} (col/row = top-left square of the token)`,
     ...s.tokens.map(formatToken),
   ];
-  stateEl.textContent = lines.join("\n");
+  return lines.join("\n");
 }
 
-let refreshTimer = null;
-function scheduleRefresh() {
-  clearTimeout(refreshTimer);
-  refreshTimer = setTimeout(refresh, 150);
+function render(s) {
+  stateEl.textContent = stateText(s);
+}
+
+// Coalesce bursts of change events without a timer: Chrome throttles timers
+// in background tabs (down to once a minute), which left the list stale.
+let refreshing = false;
+let refreshAgain = false;
+async function scheduleRefresh() {
+  if (refreshing) {
+    refreshAgain = true;
+    return;
+  }
+  refreshing = true;
+  try {
+    do {
+      refreshAgain = false;
+      await refresh();
+    } while (refreshAgain);
+  } finally {
+    refreshing = false;
+  }
 }
 
 async function refresh() {
@@ -271,26 +288,60 @@ async function runCommand(cmd) {
   }
 }
 
+/** Runs each line in order; returns the log lines it wrote. */
 async function runAll(text) {
-  // Start from the board as it is now, not the last debounced refresh.
+  const results = [];
+  // Start from the board as it is now, not the last refresh.
   snapshot = await readScene();
   for (const line of text.split("\n")) {
     const cmd = parseCommand(line);
     if (cmd === null) continue;
     if (cmd.error) {
-      log(`${line.trim()}: ${cmd.error}`, false);
+      results.push(log(`${line.trim()}: ${cmd.error}`, false));
       continue;
     }
     try {
-      log(await runCommand(cmd));
+      results.push(log(await runCommand(cmd)));
       // Re-read so the next line sees the change (positions, new copies).
       snapshot = await readScene();
     } catch (err) {
-      log(`${line.trim()}: ${err.message}`, false);
+      results.push(log(`${line.trim()}: ${err.message}`, false));
     }
   }
   render(snapshot);
+  return results;
 }
+
+// A text channel for an assistant driving the GM's browser: a script in the
+// Owlbear page posts { tablePanel: "run", id, text } (or "state") to this
+// frame and gets back { tablePanel: "reply", id, results, state }, with no
+// typing or screenshots. Only the Owlbear page that hosts this panel is
+// listened to: other extensions run in frames of their own origin and are
+// ignored. It can do nothing the command box can't, and only for a GM.
+const OWLBEAR_ORIGINS = ["https://www.owlbear.rodeo", "https://owlbear.rodeo"];
+window.addEventListener("message", async (event) => {
+  const data = event.data;
+  if (!data || typeof data !== "object" || typeof data.tablePanel !== "string") return;
+  if (event.source !== window.parent || !OWLBEAR_ORIGINS.includes(event.origin)) return;
+  if (mainEl.hidden) return; // not the GM
+  const reply = (extra) =>
+    window.parent.postMessage(
+      { tablePanel: "reply", id: data.id, version: $("version").textContent, ...extra },
+      event.origin,
+    );
+  try {
+    if (data.tablePanel === "run" && typeof data.text === "string") {
+      const results = await runAll(data.text);
+      reply({ results, state: stateText(snapshot) });
+    } else if (data.tablePanel === "state") {
+      snapshot = await readScene();
+      render(snapshot);
+      reply({ results: [], state: stateText(snapshot) });
+    }
+  } catch (err) {
+    reply({ results: ["FAILED: " + err.message], state: stateText(snapshot) });
+  }
+});
 
 formEl.addEventListener("submit", async (event) => {
   event.preventDefault();
