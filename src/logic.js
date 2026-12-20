@@ -89,6 +89,9 @@ const COORDS = /\s+(-?\d+)\s*,\s*(-?\d+)\s*$/;
  *   focus <token>
  *   mount <rider> on <mount> [<col>,<row>]   (the rider moves with the mount)
  *   dismount <rider> [<col>,<row>]
+ *   aoe burst|cone|line ...   (Pathfinder templates; see parseArea)
+ *   draw circle|rect ...      (plain highlights; see parseArea)
+ *   clear <number|all>        (remove drawings the panel made)
  *   next   (pass the Initiative Tracker's turn on, like its "next" button)
  *   dist <token> to <token>   (Pathfinder distance, with altitude from notes)
  *
@@ -131,6 +134,11 @@ export function parseCommand(line) {
     if (!target) return { error: "dismount: which rider?" };
     return m ? { verb, target, col: Number(m[1]), row: Number(m[2]) } : { verb, target };
   }
+  if (verb === "aoe" || verb === "draw") return parseArea(verb, rest);
+  if (verb === "clear") {
+    if (!rest) return { error: 'clear: write "clear all" or "clear" and the drawing\'s number, like "clear 2"' };
+    return { verb, value: rest.toLowerCase() };
+  }
   if (verb === "next") {
     if (rest) return { error: 'next takes nothing after it: it passes the turn like the tracker\'s button' };
     return { verb };
@@ -167,7 +175,7 @@ export function parseCommand(line) {
     if (!target) return { error: "init: which token?" };
     return { verb, target, value: m[1].toLowerCase() };
   }
-  return { error: `Unknown command "${verb}". Try add, move, copy, hide, show, lock, unlock, delete, init, label, note, focus, mount, dismount, next or dist.` };
+  return { error: `Unknown command "${verb}". Try add, move, copy, hide, show, lock, unlock, delete, init, label, note, focus, mount, dismount, aoe, draw, clear, next or dist.` };
 }
 
 /**
@@ -293,4 +301,264 @@ export function formatToken(tok) {
     ...flags,
     ...(tok.note ? [`note: ${tok.note}`] : []),
   ].join(" | ");
+}
+
+// ---- Areas: Pathfinder templates (aoe) and plain highlights (draw) ----
+
+/** Where a drawing key lives in an item's metadata, so `clear` only removes ours. */
+export const DRAW_KEY = "com.github.lordofraab-tech.owlbear-panel/drawing";
+
+export const COLORS = {
+  red: "#e53935",
+  orange: "#fb8c00",
+  yellow: "#fdd835",
+  green: "#43a047",
+  blue: "#1e88e5",
+  purple: "#8e24aa",
+  white: "#ffffff",
+  black: "#000000",
+};
+
+const SQUARE = /^(-?\d+)\s*,\s*(-?\d+)$/;
+
+/** "12,7" -> { col: 12, row: 7 }; anything else -> { token: text }. */
+function place(text) {
+  const t = text.trim();
+  const m = t.match(SQUARE);
+  return m ? { col: Number(m[1]), row: Number(m[2]) } : { token: t };
+}
+
+/**
+ * Pull trailing options off an aoe/draw line: a colour name and/or "gm"
+ * (players don't see it). Returns { body, color, gm }.
+ */
+function areaOptions(text) {
+  const words = text.trim().split(/\s+/);
+  let color = null;
+  let gm = false;
+  while (words.length > 1) {
+    const w = words[words.length - 1].toLowerCase();
+    if (w === "gm") gm = true;
+    else if (COLORS[w]) color = w;
+    else break;
+    words.pop();
+  }
+  return { body: words.join(" "), color, gm };
+}
+
+/**
+ * aoe burst <ft> at <token|col,row>
+ * aoe cone <ft> from <token|col,row> toward <token|col,row>
+ * aoe line <ft> from <token|col,row> toward <token|col,row>
+ * draw circle <ft> at <token|col,row>
+ * draw rect <col,row> to <col,row>
+ * Any of them can end with a colour and/or "gm".
+ */
+export function parseArea(verb, rest) {
+  const { body, color, gm } = areaOptions(rest);
+  const usage =
+    verb === "aoe"
+      ? 'aoe: write "aoe burst 20 at Beast A", "aoe cone 30 from Sela toward 20,10" or "aoe line 60 from Sela toward Beast C"'
+      : 'draw: write "draw circle 15 at 12,7" or "draw rect 10,4 to 14,6"';
+  const m = body.match(/^(\w+)\s+(.*)$/);
+  if (!m) return { error: usage };
+  let shape = m[1].toLowerCase();
+  const args = m[2].trim();
+  if (verb === "aoe" && ["spread", "emanation", "radius", "circle"].includes(shape)) shape = "burst";
+  if (verb === "draw" && ["rectangle", "square", "box"].includes(shape)) shape = "rect";
+  const base = { verb, shape, color, gm };
+
+  if ((verb === "aoe" && shape === "burst") || (verb === "draw" && shape === "circle")) {
+    const a = args.match(/^(\d+)\s*(?:ft|feet|')?\s+at\s+(.+)$/i);
+    if (!a) return { error: usage };
+    return { ...base, feet: Number(a[1]), at: place(a[2]) };
+  }
+  if (verb === "aoe" && (shape === "cone" || shape === "line")) {
+    const a = args.match(/^(\d+)\s*(?:ft|feet|')?\s+from\s+(.+?)\s+(?:toward|towards|to|at)\s+(.+)$/i);
+    if (!a) return { error: usage };
+    return { ...base, feet: Number(a[1]), from: place(a[2]), toward: place(a[3]) };
+  }
+  if (verb === "draw" && shape === "rect") {
+    const a = args.match(/^(-?\d+\s*,\s*-?\d+)\s+to\s+(-?\d+\s*,\s*-?\d+)$/i);
+    if (!a) return { error: usage };
+    return { ...base, a: place(a[1]), b: place(a[2]) };
+  }
+  return { error: usage };
+}
+
+/**
+ * Squares (as "col,row" strings) a Pathfinder burst covers.
+ * at: a footprint { col, row, fw, fh } (spreads out from a creature's edges)
+ * or a grid corner { corner: true, col, row } = the top-left corner of that
+ * square. A square is in if counting to it, alternating diagonals, is within
+ * the radius; a 5-ft burst on a corner covers the 4 squares around it.
+ */
+export function burstSquares(at, feet) {
+  const n = Math.floor(feet / 5);
+  const out = [];
+  if (at.corner) {
+    // Squares around a corner: offsets 1..n each way (1 = touching the corner).
+    for (let dx = -n; dx <= n; dx++) {
+      for (let dy = -n; dy <= n; dy++) {
+        if (dx === 0 || dy === 0) continue;
+        const sx = Math.abs(dx);
+        const sy = Math.abs(dy);
+        if (pfFeetSteps(sx, sy) > feet) continue;
+        out.push(`${at.col + (dx > 0 ? dx - 1 : dx)},${at.row + (dy > 0 ? dy - 1 : dy)}`);
+      }
+    }
+    return out;
+  }
+  for (let c = at.col - n; c < at.col + at.fw + n; c++) {
+    for (let r = at.row - n; r < at.row + at.fh + n; r++) {
+      const dx = c < at.col ? at.col - c : c > at.col + at.fw - 1 ? c - (at.col + at.fw - 1) : 0;
+      const dy = r < at.row ? at.row - r : r > at.row + at.fh - 1 ? r - (at.row + at.fh - 1) : 0;
+      if (pfFeetSteps(dx, dy) <= feet) out.push(`${c},${r}`);
+    }
+  }
+  return out;
+}
+
+/** Same count as pfDistance uses: every second diagonal costs 10 ft. */
+function pfFeetSteps(x, y) {
+  const long = Math.max(x, y);
+  const short = Math.min(x, y);
+  return 5 * (long + Math.floor(short / 2));
+}
+
+/** Centre of a footprint or square, in grid units (col 1's left edge is 0). */
+function centre(p) {
+  return { x: p.col - 1 + (p.fw || 1) / 2, y: p.row - 1 + (p.fh || 1) / 2 };
+}
+
+/**
+ * The grid corner of a footprint nearest a direction: where a cone starts.
+ * Returns { x, y } in grid units.
+ */
+function cornerToward(from, dir) {
+  const x = from.col - 1 + (dir.x >= 0 ? from.fw : 0);
+  const y = from.row - 1 + (dir.y >= 0 ? from.fh : 0);
+  // Straight along an axis: start from the middle corner of that side, so
+  // the cone points straight. (For an odd-width footprint, nearest corner.)
+  if (Math.abs(dir.x) < 1e-9) return { x: from.col - 1 + Math.floor(from.fw / 2), y };
+  if (Math.abs(dir.y) < 1e-9) return { x, y: from.row - 1 + Math.floor(from.fh / 2) };
+  return { x, y };
+}
+
+/**
+ * Squares a Pathfinder cone covers: a quarter circle from a grid corner of
+ * the source, centred on the direction to the target. A square is in if its
+ * centre is within 45 degrees of that direction and counting to it is within
+ * the length. from/toward: footprints { col, row, fw, fh }.
+ */
+export function coneSquares(from, toward, feet) {
+  const a = centre(from);
+  const b = centre(toward);
+  const dir = { x: b.x - a.x, y: b.y - a.y };
+  const len = Math.hypot(dir.x, dir.y);
+  if (len === 0) return [];
+  const o = cornerToward(from, dir);
+  const n = Math.floor(feet / 5);
+  const out = [];
+  for (let c = Math.floor(o.x) - n; c <= Math.ceil(o.x) + n; c++) {
+    for (let r = Math.floor(o.y) - n; r <= Math.ceil(o.y) + n; r++) {
+      const cx = c - 0.5 - o.x; // c is 1-based: its centre is at c - 0.5
+      const cy = r - 0.5 - o.y;
+      const steps = { x: Math.round(Math.abs(cx) + 0.5), y: Math.round(Math.abs(cy) + 0.5) };
+      if (pfFeetSteps(steps.x, steps.y) > feet) continue;
+      const cos = (cx * dir.x + cy * dir.y) / (Math.hypot(cx, cy) * len);
+      if (cos >= Math.SQRT1_2 - 1e-9) out.push(`${c},${r}`);
+    }
+  }
+  return out;
+}
+
+/**
+ * Squares a line covers: from the centre of the source toward the target's
+ * centre, every square the line passes through, out to the length counted
+ * from the source's edge. The source's own squares aren't included.
+ */
+export function lineSquares(from, toward, feet) {
+  const a = centre(from);
+  const b = centre(toward);
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len = Math.hypot(dx, dy);
+  if (len === 0) return [];
+  const seen = new Set();
+  const out = [];
+  const reach = Math.floor(feet / 5) + Math.max(from.fw, from.fh);
+  for (let t = 0; t <= reach * 1.5; t += 0.02) {
+    const x = a.x + (dx / len) * t;
+    const y = a.y + (dy / len) * t;
+    const c = Math.floor(x) + 1;
+    const r = Math.floor(y) + 1;
+    const key = `${c},${r}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const inside = c >= from.col && c < from.col + from.fw && r >= from.row && r < from.row + from.fh;
+    if (inside) continue;
+    const gx = c < from.col ? from.col - c : c - (from.col + from.fw - 1);
+    const gy = r < from.row ? from.row - r : r > from.row + from.fh - 1 ? r - (from.row + from.fh - 1) : 0;
+    if (pfFeetSteps(Math.max(gx, 0), gy) > feet) break;
+    out.push(key);
+  }
+  return out;
+}
+
+/** Tokens with any square inside the area (a Set of "col,row"). */
+export function tokensIn(squares, tokens) {
+  return tokens.filter((t) => {
+    for (let c = t.col; c < t.col + t.fw; c++) {
+      for (let r = t.row; r < t.row + t.fh; r++) if (squares.has(`${c},${r}`)) return true;
+    }
+    return false;
+  });
+}
+
+/**
+ * Outline of a set of squares as closed loops of grid corners, so the area
+ * draws as one shape with a clean border. Returns [[{x, y}, ...], ...] in
+ * grid units (col 1's left edge is x = 0).
+ */
+export function outline(squares) {
+  // Collect each square's edges, dropping the ones shared with a neighbour.
+  const edges = new Map(); // "x1,y1>x2,y2" clockwise
+  const add = (x1, y1, x2, y2) => {
+    const back = `${x2},${y2}>${x1},${y1}`;
+    if (edges.has(back)) edges.delete(back);
+    else edges.set(`${x1},${y1}>${x2},${y2}`, [x2, y2]);
+  };
+  for (const key of squares) {
+    const [c, r] = key.split(",").map(Number);
+    const x = c - 1;
+    const y = r - 1;
+    add(x, y, x + 1, y);
+    add(x + 1, y, x + 1, y + 1);
+    add(x + 1, y + 1, x, y + 1);
+    add(x, y + 1, x, y);
+  }
+  const from = new Map();
+  for (const [k, to] of edges) {
+    const start = k.split(">")[0];
+    if (!from.has(start)) from.set(start, []);
+    from.get(start).push({ k, to });
+  }
+  const loops = [];
+  const used = new Set();
+  for (const [k] of edges) {
+    if (used.has(k)) continue;
+    const loop = [];
+    let cur = k;
+    while (cur && !used.has(cur)) {
+      used.add(cur);
+      const [sx, sy] = cur.split(">")[0].split(",").map(Number);
+      loop.push({ x: sx, y: sy });
+      const end = cur.split(">")[1];
+      const next = (from.get(end) || []).find((e) => !used.has(e.k));
+      cur = next ? next.k : null;
+    }
+    loops.push(loop);
+  }
+  return loops;
 }

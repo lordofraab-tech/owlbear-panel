@@ -13,6 +13,12 @@ import {
   pfDistance,
   errorText,
   riderSquare,
+  parseArea,
+  burstSquares,
+  coneSquares,
+  lineSquares,
+  tokensIn,
+  outline,
 } from "../src/logic.js";
 
 const DPI = 150;
@@ -206,4 +212,72 @@ test("the rider's square sits under the mount", () => {
   // The list says who rides what.
   const line = formatToken({ id: "ffff6666", name: "Sela", col: 23, row: 15, w: 1, h: 1, layer: "CHARACTER", visible: true, locked: false, ridingName: "Warhorse" });
   assert.match(line, /riding Warhorse/);
+});
+
+test("aoe, draw and clear parse", () => {
+  assert.deepEqual(parseCommand("aoe burst 20 at Beast A"), {
+    verb: "aoe", shape: "burst", color: null, gm: false, feet: 20, at: { token: "Beast A" },
+  });
+  assert.deepEqual(parseCommand("aoe spread 10 ft at 12,7 red gm"), {
+    verb: "aoe", shape: "burst", color: "red", gm: true, feet: 10, at: { col: 12, row: 7 },
+  });
+  const cone = parseCommand("aoe cone 30 from Sela toward 20,10");
+  assert.equal(cone.shape, "cone");
+  assert.deepEqual(cone.from, { token: "Sela" });
+  assert.deepEqual(cone.toward, { col: 20, row: 10 });
+  assert.equal(parseCommand("aoe line 120 from Sela to Beast C").shape, "line");
+  assert.deepEqual(parseCommand("draw rect 10,4 to 14,6 blue").b, { col: 14, row: 6 });
+  assert.equal(parseCommand("draw circle 15 at Warhorse").feet, 15);
+  assert.ok(parseCommand("aoe burst at Beast A").error);
+  assert.ok(parseCommand("draw blob 5 at 1,1").error);
+  assert.deepEqual(parseCommand("clear all"), { verb: "clear", value: "all" });
+  assert.ok(parseCommand("clear").error);
+});
+
+test("bursts follow the Pathfinder count", () => {
+  const corner = { corner: true, col: 10, row: 10 };
+  // 5 ft from a corner: the 4 squares touching it.
+  assert.deepEqual(new Set(burstSquares(corner, 5)), new Set(["9,9", "10,9", "9,10", "10,10"]));
+  // 10 ft: a 4x4 block without its corners.
+  const ten = new Set(burstSquares(corner, 10));
+  assert.equal(ten.size, 12);
+  assert.ok(!ten.has("8,8") && ten.has("8,9"));
+  // 20 ft: rows of 2, 6, 6, 8, 8, 6, 6, 2.
+  const rows = {};
+  for (const k of burstSquares(corner, 20)) rows[k.split(",")[1]] = (rows[k.split(",")[1]] || 0) + 1;
+  assert.deepEqual(Object.keys(rows).sort((a, b) => a - b).map((r) => rows[r]), [2, 6, 6, 8, 8, 6, 6, 2]);
+  // Around a Large creature: its own 4 squares plus a 5-ft ring = 4x4.
+  assert.equal(burstSquares({ col: 5, row: 5, fw: 2, fh: 2 }, 5).length, 16);
+});
+
+test("cones and lines", () => {
+  const me = { col: 10, row: 10, fw: 1, fh: 1 };
+  const east = { col: 20, row: 10, fw: 1, fh: 1 };
+  const se = { col: 20, row: 20, fw: 1, fh: 1 };
+  // A 15-ft cone straight east: everything is in front of the caster, 3 squares deep.
+  const cone = coneSquares(me, east, 15);
+  assert.ok(cone.every((k) => Number(k.split(",")[0]) > 10));
+  assert.ok(cone.includes("11,10") && cone.includes("13,10") && !cone.includes("14,10"));
+  // A diagonal cone is a quarter of a burst from the caster's corner.
+  assert.equal(coneSquares(me, se, 10).length, 3);
+  // Lines: 30 ft is 6 squares straight, 4 diagonally (5+10+5+10).
+  assert.deepEqual(lineSquares(me, east, 30), ["11,10", "12,10", "13,10", "14,10", "15,10", "16,10"]);
+  assert.deepEqual(lineSquares(me, se, 30), ["11,11", "12,12", "13,13", "14,14"]);
+});
+
+test("tokens caught and outlines", () => {
+  const area = new Set(["5,5", "6,5"]);
+  const toks = [
+    { name: "In", col: 6, row: 5, fw: 1, fh: 1 },
+    { name: "Big", col: 4, row: 4, fw: 2, fh: 2 }, // covers 5,5
+    { name: "Out", col: 9, row: 9, fw: 1, fh: 1 },
+  ];
+  assert.deepEqual(tokensIn(area, toks).map((t) => t.name), ["In", "Big"]);
+  // Two squares side by side make one 6-corner loop.
+  const loops = outline(area);
+  assert.equal(loops.length, 1);
+  assert.equal(loops[0].length, 6);
+  // A ring of 8 squares has an outer and an inner loop.
+  const ring = new Set(["1,1", "2,1", "3,1", "1,2", "3,2", "1,3", "2,3", "3,3"]);
+  assert.equal(outline(ring).length, 2);
 });

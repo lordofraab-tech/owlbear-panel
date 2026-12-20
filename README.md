@@ -36,6 +36,11 @@ One per line. Press **Run** or Ctrl+Enter.
 | `focus <token>` | Zooms your own view to the token (players' views don't change) |
 | `mount <rider> on <mount>` (optionally `<col>,<row>`) | Puts the rider on the mount and attaches it, so moving the mount (by command or by dragging) carries the rider along. The rider keeps its square if it's already on the mount; otherwise it goes to the square given, or the mount's top-left square. Only position is shared: hiding, locking, copying or deleting the mount leaves the rider alone |
 | `dismount <rider>` (optionally `<col>,<row>`) | Detaches the rider, leaving it where it is or moving it to the square given |
+| `aoe burst <ft> at <token or col,row>` | Shades the squares a Pathfinder burst, spread or emanation covers and lists the tokens inside. Around a token it spreads out from the token's edges; at `col,row` it starts from the grid corner at the top-left of that square, so `aoe burst 5 at 12,7` covers the 4 squares around that corner |
+| `aoe cone <ft> from <x> toward <y>` / `aoe line <ft> from <x> toward <y>` | A Pathfinder cone (a quarter circle from the caster's corner facing the target) or line (every square on the way to the target, out to the length). `<x>` and `<y>` are tokens or squares |
+| `draw circle <ft> at <x>` / `draw rect <col,row> to <col,row>` | A plain highlight: a smooth circle around a token or square, or a block of squares |
+| ... `red`, `blue`, ... / ... `gm` | End any `aoe` or `draw` with a colour (red, orange, yellow, green, blue, purple, white, black) and/or `gm` to keep it hidden from players. Templates are orange and highlights yellow by default. Drawings sit under the tokens, locked, until cleared |
+| `clear <number>` / `clear all` | Removes drawings the panel made (their numbers are in the list). Drawings made by hand are never touched |
 | `next` | Passes the turn in Owlbear's Initiative Tracker, exactly as its "next" button does (highest roll first, ties in the tracker's order, wrapping to the top) |
 | `dist <token> to <token>` | Distance in feet between the two tokens' nearest squares, counted the Pathfinder way (every second diagonal costs 10 ft). Height comes from a note like `flying 20 ft up`, and a token is as tall as it is wide, so a Large creature on the ground fills 0-10 ft |
 

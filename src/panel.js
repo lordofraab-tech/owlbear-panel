@@ -1,7 +1,7 @@
 // The panel page Owlbear shows when you click the extension's toolbar button.
 // It lists every token by grid square and runs the commands typed in the box.
 
-import OBR, { isImage, buildImage } from "@owlbear-rodeo/sdk";
+import OBR, { isImage, buildImage, buildPath, buildShape, Command } from "@owlbear-rodeo/sdk";
 import {
   INIT_KEY,
   NOTE_KEY,
@@ -19,6 +19,13 @@ import {
   pfDistance,
   errorText,
   riderSquare,
+  DRAW_KEY,
+  COLORS,
+  burstSquares,
+  coneSquares,
+  lineSquares,
+  tokensIn,
+  outline,
 } from "./logic.js";
 
 const $ = (id) => document.getElementById(id);
@@ -94,9 +101,15 @@ async function readScene() {
   }
   tokens.sort((a, b) => a.layer.localeCompare(b.layer) || a.row - b.row || a.col - b.col);
 
+  const drawings = items
+    .filter((i) => i.metadata[DRAW_KEY] && typeof i.metadata[DRAW_KEY].n === "number")
+    .map((i) => ({ id: i.id, n: i.metadata[DRAW_KEY].n, text: i.metadata[DRAW_KEY].text, visible: i.visible }))
+    .sort((a, b) => a.n - b.n);
+
   return {
     ready: true,
     dpi,
+    drawings,
     scale: scale.raw,
     measurement,
     gridType,
@@ -122,6 +135,10 @@ function stateText(s) {
     `TOKENS: ${s.tokens.length} (col/row = top-left square of the token)`,
     ...s.tokens.map(formatToken),
   ];
+  if (s.drawings.length) {
+    lines.push(`DRAWINGS: ${s.drawings.length} (remove with "clear <number>" or "clear all")`);
+    for (const d of s.drawings) lines.push(`#${d.n} | ${d.text}${d.visible ? "" : " | GM only"}`);
+  }
   return lines.join("\n");
 }
 
@@ -204,9 +221,104 @@ async function liveToken(id) {
   return { item, bounds };
 }
 
+/** A place from a command: a token's footprint, or one square. */
+function footprintOf(where) {
+  if (where.token === undefined) return { col: where.col, row: where.row, fw: 1, fh: 1, name: `${where.col},${where.row}` };
+  const found = resolveTarget(where.token, snapshot.tokens);
+  if (found.error) throw new Error(found.error);
+  const t = found.token;
+  return { col: t.col, row: t.row, fw: t.fw, fh: t.fh, name: t.name, id: t.id };
+}
+
+/** Draws an area (aoe template or highlight) and says which tokens it catches. */
+async function drawArea(cmd) {
+  const { dpi, origin } = snapshot;
+  const color = COLORS[cmd.color || (cmd.verb === "aoe" ? "orange" : "yellow")];
+  const n = Math.max(0, ...snapshot.drawings.map((d) => d.n)) + 1;
+  let squares = null;
+  let text;
+  let item;
+
+  if (cmd.verb === "draw" && cmd.shape === "circle") {
+    const at = footprintOf(cmd.at);
+    const r = (cmd.feet / 5) * dpi;
+    const cx = origin.x + (at.col - 1 + at.fw / 2) * dpi;
+    const cy = origin.y + (at.row - 1 + at.fh / 2) * dpi;
+    item = buildShape()
+      .shapeType("CIRCLE")
+      .width(2 * r)
+      .height(2 * r)
+      .position({ x: cx, y: cy })
+      .fillColor(color)
+      .fillOpacity(0.25)
+      .strokeColor(color)
+      .strokeOpacity(1)
+      .strokeWidth(dpi / 20)
+      .build();
+    text = `circle ${cmd.feet} ft around ${at.name}`;
+  } else {
+    if (cmd.shape === "burst") {
+      const at = cmd.at.token === undefined ? { corner: true, col: cmd.at.col, row: cmd.at.row } : footprintOf(cmd.at);
+      squares = burstSquares(at, cmd.feet);
+      text = `burst ${cmd.feet} ft ${at.corner ? `from the top-left corner of ${at.col},${at.row}` : `around ${at.name}`}`;
+    } else if (cmd.shape === "cone" || cmd.shape === "line") {
+      const from = footprintOf(cmd.from);
+      const toward = footprintOf(cmd.toward);
+      squares = (cmd.shape === "cone" ? coneSquares : lineSquares)(from, toward, cmd.feet);
+      text = `${cmd.shape} ${cmd.feet} ft from ${from.name} toward ${toward.name}`;
+    } else if (cmd.shape === "rect") {
+      squares = [];
+      const [c1, c2] = [cmd.a.col, cmd.b.col].sort((x, y) => x - y);
+      const [r1, r2] = [cmd.a.row, cmd.b.row].sort((x, y) => x - y);
+      for (let c = c1; c <= c2; c++) for (let r = r1; r <= r2; r++) squares.push(`${c},${r}`);
+      text = `rectangle ${c1},${r1} to ${c2},${r2}`;
+    }
+    if (!squares || squares.length === 0) throw new Error("that area covers no squares");
+    const commands = [];
+    for (const loop of outline(new Set(squares))) {
+      loop.forEach((p, i) => commands.push([i === 0 ? Command.MOVE : Command.LINE, p.x * dpi, p.y * dpi]));
+      commands.push([Command.CLOSE]);
+    }
+    item = buildPath()
+      .commands(commands)
+      .position({ x: origin.x, y: origin.y })
+      .fillRule("nonzero")
+      .fillColor(color)
+      .fillOpacity(0.3)
+      .strokeColor(color)
+      .strokeOpacity(1)
+      .strokeWidth(dpi / 20)
+      .build();
+  }
+  const label = `${cmd.verb} ${text}${cmd.color ? `, ${cmd.color}` : ""}`;
+  item.layer = "DRAWING";
+  item.locked = true;
+  item.visible = !cmd.gm;
+  item.name = `Panel drawing #${n}`;
+  item.metadata[DRAW_KEY] = { n, text: label };
+  await OBR.scene.items.addItems([item]);
+
+  let caught = "";
+  if (squares) {
+    const hit = tokensIn(new Set(squares), snapshot.tokens).map((t) => t.name);
+    caught = hit.length ? `; inside: ${hit.join(", ")}` : "; no tokens inside";
+  }
+  return `drew #${n}: ${label}${cmd.gm ? " (GM only)" : ""}${caught}`;
+}
+
+async function clearDrawings(value) {
+  const all = snapshot.drawings;
+  const doomed = value === "all" ? all : all.filter((d) => String(d.n) === value.replace(/^#/, ""));
+  if (doomed.length === 0) throw new Error(value === "all" ? "there are no drawings to clear" : `no drawing #${value}`);
+  await OBR.scene.items.deleteItems(doomed.map((d) => d.id));
+  return `cleared ${doomed.map((d) => `#${d.n}`).join(", ")}`;
+}
+
 async function runCommand(cmd) {
   if (!snapshot || !snapshot.ready) throw new Error("no scene is open");
   if (cmd.verb === "add") return addFromLibrary(cmd);
+  if (cmd.verb === "aoe" || cmd.verb === "draw") return drawArea(cmd);
+  if (cmd.verb === "clear") return clearDrawings(cmd.value);
   if (cmd.verb === "next") return passTurn();
   const found = resolveTarget(cmd.target, snapshot.tokens);
   if (found.error) throw new Error(found.error);
