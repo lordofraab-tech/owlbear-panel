@@ -13,6 +13,7 @@ import {
   pfDistance,
   errorText,
   riderSquare,
+  onMount,
   parseArea,
   burstSquares,
   coneSquares,
@@ -280,4 +281,15 @@ test("tokens caught and outlines", () => {
   // A ring of 8 squares has an outer and an inner loop.
   const ring = new Set(["1,1", "2,1", "3,1", "1,2", "3,2", "1,3", "2,3", "3,3"]);
   assert.equal(outline(ring).length, 2);
+});
+
+test("a rider is on its mount only if every square is", () => {
+  const horse = { col: 22, row: 14, fw: 2, fh: 2 };
+  const one = (col, row) => ({ col, row, fw: 1, fh: 1 });
+  assert.ok(onMount(one(22, 14), horse));
+  assert.ok(onMount(one(23, 15), horse));
+  assert.ok(!onMount(one(24, 15), horse)); // one step east, off the mount
+  assert.ok(!onMount(one(21, 14), horse));
+  assert.ok(onMount({ col: 22, row: 14, fw: 2, fh: 2 }, horse)); // Large on Large
+  assert.ok(!onMount({ col: 23, row: 14, fw: 2, fh: 2 }, horse));
 });

@@ -26,6 +26,7 @@ import {
   lineSquares,
   tokensIn,
   outline,
+  onMount,
 } from "./logic.js";
 
 const $ = (id) => document.getElementById(id);
@@ -166,10 +167,33 @@ async function scheduleRefresh() {
   }
 }
 
+/**
+ * A rider dragged off its mount stays attached in Owlbear, so moving the
+ * mount later would drag it back. Unlink any rider no longer on the
+ * mount's squares. Returns true if it changed anything.
+ */
+async function unlinkStrayRiders(s) {
+  if (!s || !s.ready) return false;
+  const stray = s.tokens.filter((t) => {
+    const mount = t.ridingName && s.tokens.find((k) => k.id === t.attachedTo);
+    return mount && !onMount(t, mount);
+  });
+  if (stray.length === 0) return false;
+  await OBR.scene.items.updateItems(stray.map((t) => t.id), (drafts) => {
+    for (const item of drafts) {
+      delete item.attachedTo;
+      delete item.disableAttachmentBehavior;
+    }
+  });
+  for (const t of stray) log(`${t.name} stepped off ${t.ridingName}, so they're no longer linked`);
+  return true;
+}
+
 async function refresh() {
   stats.refreshes += 1;
   try {
     snapshot = await readScene();
+    if (isGM && (await unlinkStrayRiders(snapshot))) snapshot = await readScene();
     render(snapshot);
   } catch (err) {
     stateEl.textContent = "Couldn't read the scene: " + errorText(err);

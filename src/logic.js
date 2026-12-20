@@ -210,6 +210,16 @@ export function riderSquare(rider, mount, at) {
   return { col: mount.col, row: mount.row };
 }
 
+/** True if every square of the rider is on one of the mount's squares. */
+export function onMount(rider, mount) {
+  return (
+    rider.col >= mount.col &&
+    rider.row >= mount.row &&
+    rider.col + rider.fw <= mount.col + mount.fw &&
+    rider.row + rider.fh <= mount.row + mount.fh
+  );
+}
+
 /** Feet off the ground, read from a note like "flying 20 ft up" (0 if none). */
 export function altitudeFromNote(note) {
   const m = (note || "").match(/(\d+)\s*(?:ft|feet|')\s*(?:up|high|in the air|aloft)/i);
