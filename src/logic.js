@@ -87,6 +87,8 @@ const COORDS = /\s+(-?\d+)\s*,\s*(-?\d+)\s*$/;
  *   label <token> = <text> | label <token> off
  *   note <token> = <text> | note <token> off
  *   focus <token>
+ *   mount <rider> on <mount> [<col>,<row>]   (the rider moves with the mount)
+ *   dismount <rider> [<col>,<row>]
  *   next   (pass the Initiative Tracker's turn on, like its "next" button)
  *   dist <token> to <token>   (Pathfinder distance, with altitude from notes)
  *
@@ -112,6 +114,22 @@ export function parseCommand(line) {
     const target = (" " + rest).slice(0, m.index).trim();
     if (!target) return { error: `${verb}: which token?` };
     return { verb, target, col: Number(m[1]), row: Number(m[2]) };
+  }
+  if (verb === "mount") {
+    // mount <rider> on <mount>   or   mount <rider> on <mount> <col>,<row>
+    const m = (" " + rest).match(COORDS);
+    const body = m ? (" " + rest).slice(0, m.index).trim() : rest;
+    const on = body.match(/^(.+?)\s+on\s+(.+)$/i);
+    if (!on) return { error: 'mount: write "mount Sela on Warhorse" (a square on the mount can go last)' };
+    const cmd = { verb, target: on[1].trim(), other: on[2].trim() };
+    if (m) Object.assign(cmd, { col: Number(m[1]), row: Number(m[2]) });
+    return cmd;
+  }
+  if (verb === "dismount") {
+    const m = (" " + rest).match(COORDS);
+    const target = m ? (" " + rest).slice(0, m.index).trim() : rest;
+    if (!target) return { error: "dismount: which rider?" };
+    return m ? { verb, target, col: Number(m[1]), row: Number(m[2]) } : { verb, target };
   }
   if (verb === "next") {
     if (rest) return { error: 'next takes nothing after it: it passes the turn like the tracker\'s button' };
@@ -149,7 +167,7 @@ export function parseCommand(line) {
     if (!target) return { error: "init: which token?" };
     return { verb, target, value: m[1].toLowerCase() };
   }
-  return { error: `Unknown command "${verb}". Try add, move, copy, hide, show, lock, unlock, delete, init, label, note, focus, next or dist.` };
+  return { error: `Unknown command "${verb}". Try add, move, copy, hide, show, lock, unlock, delete, init, label, note, focus, mount, dismount, next or dist.` };
 }
 
 /**
@@ -163,6 +181,25 @@ export function nextTurn(entries) {
   const sorted = [...entries].sort((a, b) => parseFloat(b.count) - parseFloat(a.count));
   const now = sorted.findIndex((e) => e.active);
   return sorted[(now + 1) % sorted.length].id;
+}
+
+/**
+ * The square a rider should sit on, as { col, row }: the one asked for (it
+ * must be under the mount), else where the rider is if that's under the
+ * mount, else the mount's top-left square. Returns { error } for a square
+ * off the mount. rider/mount: { col, row, fw, fh }; at: { col, row } or null.
+ */
+export function riderSquare(rider, mount, at) {
+  const under = (c, r) =>
+    c >= mount.col && c <= mount.col + mount.fw - rider.fw && r >= mount.row && r <= mount.row + mount.fh - rider.fh;
+  if (at) {
+    if (!under(at.col, at.row)) {
+      return { error: `col ${at.col} row ${at.row} isn't on the mount (it covers cols ${mount.col}-${mount.col + mount.fw - 1}, rows ${mount.row}-${mount.row + mount.fh - 1})` };
+    }
+    return { col: at.col, row: at.row };
+  }
+  if (under(rider.col, rider.row)) return { col: rider.col, row: rider.row };
+  return { col: mount.col, row: mount.row };
 }
 
 /** Feet off the ground, read from a note like "flying 20 ft up" (0 if none). */
@@ -245,6 +282,7 @@ export function formatToken(tok) {
   const flags = [];
   if (!tok.visible) flags.push("HIDDEN");
   if (tok.locked) flags.push("locked");
+  if (tok.ridingName) flags.push(`riding ${tok.ridingName}`);
   if (tok.init !== undefined) flags.push(`init ${tok.init}${tok.initActive ? " (their turn)" : ""}`);
   return [
     `@${shortId(tok.id)}`,

@@ -34,6 +34,8 @@ One per line. Press **Run** or Ctrl+Enter.
 | `label <token> = <text>` / `label <token> off` | Sets the label players see under the token (e.g. `label Flesh Golem = Golem B`), so you can name monsters without giving them away. The panel lists it as `Golem B [Flesh Golem]`, and either name works in commands |
 | `note <token> = <text>` / `note <token> off` | A GM-only note shown in the panel's list (e.g. `note Ogre = flying 30 ft up`). Unlike a label, players' screens and the Initiative Tracker don't show it. It's stored in the scene unencrypted, so don't put real secrets in it |
 | `focus <token>` | Zooms your own view to the token (players' views don't change) |
+| `mount <rider> on <mount>` (optionally `<col>,<row>`) | Puts the rider on the mount and attaches it, so moving the mount (by command or by dragging) carries the rider along. The rider keeps its square if it's already on the mount; otherwise it goes to the square given, or the mount's top-left square. Only position is shared: hiding, locking, copying or deleting the mount leaves the rider alone |
+| `dismount <rider>` (optionally `<col>,<row>`) | Detaches the rider, leaving it where it is or moving it to the square given |
 | `next` | Passes the turn in Owlbear's Initiative Tracker, exactly as its "next" button does (highest roll first, ties in the tracker's order, wrapping to the top) |
 | `dist <token> to <token>` | Distance in feet between the two tokens' nearest squares, counted the Pathfinder way (every second diagonal costs 10 ft). Height comes from a note like `flying 20 ft up`, and a token is as tall as it is wide, so a Large creature on the ground fills 0-10 ft |
 

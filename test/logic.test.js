@@ -12,6 +12,7 @@ import {
   altitudeFromNote,
   pfDistance,
   errorText,
+  riderSquare,
 } from "../src/logic.js";
 
 const DPI = 150;
@@ -181,4 +182,28 @@ test("errors read well even when Owlbear throws a non-Error", () => {
   assert.equal(errorText("busy"), "busy");
   assert.equal(errorText({ code: 429 }), '{"code":429}');
   assert.equal(errorText(undefined), "undefined");
+});
+
+test("mount and dismount parse", () => {
+  assert.deepEqual(parseCommand("mount Sela on Warhorse"), { verb: "mount", target: "Sela", other: "Warhorse" });
+  assert.deepEqual(parseCommand("mount Sela on Big Warhorse 23,15"), { verb: "mount", target: "Sela", other: "Big Warhorse", col: 23, row: 15 });
+  assert.ok(parseCommand("mount Sela").error);
+  assert.deepEqual(parseCommand("dismount Sela"), { verb: "dismount", target: "Sela" });
+  assert.deepEqual(parseCommand("dismount Sela 20,15"), { verb: "dismount", target: "Sela", col: 20, row: 15 });
+  assert.ok(parseCommand("dismount").error);
+});
+
+test("the rider's square sits under the mount", () => {
+  const horse = { col: 22, row: 14, fw: 2, fh: 2 };
+  const rider = (col, row) => ({ col, row, fw: 1, fh: 1 });
+  // Already on the mount: stays put.
+  assert.deepEqual(riderSquare(rider(23, 15), horse, null), { col: 23, row: 15 });
+  // Off the mount: goes to its top-left square.
+  assert.deepEqual(riderSquare(rider(10, 3), horse, null), { col: 22, row: 14 });
+  // A square asked for must be on the mount.
+  assert.deepEqual(riderSquare(rider(10, 3), horse, { col: 23, row: 14 }), { col: 23, row: 14 });
+  assert.match(riderSquare(rider(10, 3), horse, { col: 24, row: 14 }).error, /isn't on the mount/);
+  // The list says who rides what.
+  const line = formatToken({ id: "ffff6666", name: "Sela", col: 23, row: 15, w: 1, h: 1, layer: "CHARACTER", visible: true, locked: false, ridingName: "Warhorse" });
+  assert.match(line, /riding Warhorse/);
 });

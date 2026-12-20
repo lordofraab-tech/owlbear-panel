@@ -18,6 +18,7 @@ import {
   altitudeFromNote,
   pfDistance,
   errorText,
+  riderSquare,
 } from "./logic.js";
 
 const $ = (id) => document.getElementById(id);
@@ -80,11 +81,17 @@ async function readScene() {
         init: init ? init.count : undefined,
         initActive: init ? Boolean(init.active) : false,
         note: typeof item.metadata[NOTE_KEY] === "string" ? item.metadata[NOTE_KEY] : "",
+        attachedTo: item.attachedTo,
         bounds,
         ...boundsToSquare(bounds, origin, dpi),
       };
     }),
   );
+  // A rider is a token attached to another token (see the mount command).
+  for (const t of tokens) {
+    const mount = t.attachedTo && tokens.find((k) => k.id === t.attachedTo);
+    if (mount) t.ridingName = mount.name;
+  }
   tokens.sort((a, b) => a.layer.localeCompare(b.layer) || a.row - b.row || a.col - b.col);
 
   return {
@@ -254,11 +261,62 @@ async function runCommand(cmd) {
       return `${locked ? "locked" : "unlocked"} ${label}`;
     }
     case "delete": {
-      // Take anything attached to the token (its label, a status ring) with it.
+      // Take anything attached to the token (its label, a status ring) with
+      // it, except a rider: a dead mount leaves its rider on the board.
       const all = await OBR.scene.items.getItems();
-      const attached = all.filter((i) => i.attachedTo === tok.id).map((i) => i.id);
-      await OBR.scene.items.deleteItems([tok.id, ...attached]);
-      return `deleted ${label}`;
+      const attached = all.filter((i) => i.attachedTo === tok.id);
+      const riders = attached.filter((i) => TOKEN_LAYERS.includes(i.layer) && isImage(i));
+      if (riders.length) {
+        await OBR.scene.items.updateItems(riders.map((i) => i.id), (drafts) => {
+          for (const item of drafts) delete item.attachedTo;
+        });
+      }
+      const rest = attached.filter((i) => !riders.includes(i)).map((i) => i.id);
+      await OBR.scene.items.deleteItems([tok.id, ...rest]);
+      const left = riders.length ? ` (${riders.map(displayName).join(", ")} left standing there)` : "";
+      return `deleted ${label}${left}`;
+    }
+    case "mount": {
+      const found2 = resolveTarget(cmd.other, snapshot.tokens);
+      if (found2.error) throw new Error(found2.error);
+      const mount = found2.token;
+      if (mount.id === tok.id) throw new Error("a token can't ride itself");
+      if (mount.attachedTo === tok.id) throw new Error(`${mount.name} is riding ${tok.name}; dismount it first`);
+      const at = cmd.col !== undefined ? { col: cmd.col, row: cmd.row } : null;
+      const sq = riderSquare(tok, mount, at);
+      if (sq.error) throw new Error(sq.error);
+      const { item: now, bounds } = await liveToken(tok.id);
+      const [mountItem] = await OBR.scene.items.getItems([mount.id]);
+      const d = moveDelta(bounds, origin, dpi, sq.col, sq.row);
+      await OBR.scene.items.updateItems([tok.id], (drafts) => {
+        for (const item of drafts) {
+          item.position.x = now.position.x + d.x;
+          item.position.y = now.position.y + d.y;
+          item.attachedTo = mount.id;
+          // Only position follows the mount: hiding, locking, deleting or
+          // copying the mount leaves the rider alone.
+          item.disableAttachmentBehavior = ["VISIBLE", "SCALE", "ROTATION", "DELETE", "LOCKED", "COPY"];
+          // Draw the rider on top of the mount.
+          if (mountItem && item.zIndex <= mountItem.zIndex) item.zIndex = mountItem.zIndex + 1;
+        }
+      });
+      return `${label} is riding ${mount.name} at col ${sq.col} row ${sq.row}; moving ${mount.name} moves both`;
+    }
+    case "dismount": {
+      if (!tok.attachedTo) throw new Error(`${tok.name} isn't riding anything`);
+      const riding = tok.ridingName || "its mount";
+      const { item: now, bounds } = await liveToken(tok.id);
+      const d = cmd.col !== undefined ? moveDelta(bounds, origin, dpi, cmd.col, cmd.row) : { x: 0, y: 0 };
+      await OBR.scene.items.updateItems([tok.id], (drafts) => {
+        for (const item of drafts) {
+          delete item.attachedTo;
+          delete item.disableAttachmentBehavior;
+          item.position.x = now.position.x + d.x;
+          item.position.y = now.position.y + d.y;
+        }
+      });
+      const where = cmd.col !== undefined ? ` to col ${cmd.col} row ${cmd.row}` : "";
+      return `${label} got off ${riding}${where}`;
     }
     case "note": {
       // Kept in the token's metadata, which Owlbear never draws, so players
@@ -349,7 +407,7 @@ async function passTurn() {
 }
 
 /** Commands that are safe to send twice: a second try lands on the same result. */
-const RETRYABLE = ["move", "hide", "show", "lock", "unlock", "init", "label", "note"];
+const RETRYABLE = ["move", "hide", "show", "lock", "unlock", "init", "label", "note", "mount", "dismount"];
 
 /**
  * Runs a command, trying once more after a short pause if Owlbear refuses it.
