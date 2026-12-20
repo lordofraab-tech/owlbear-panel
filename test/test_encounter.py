@@ -130,13 +130,14 @@ class Damage(unittest.TestCase):
 
 class Targets(unittest.TestCase):
     def test_pc_by_name(self):
-        ac, touch, pause, reaction, label = encounter.target_of(EXAMPLE, "brannoc", None, False)
-        self.assertEqual((ac, touch, pause, reaction, label), (32, 27, True, "Crane Riposte", "Brannoc"))
+        ac, touch, pause, reaction, label, dr = encounter.target_of(EXAMPLE, "brannoc", None, False)
+        self.assertEqual((ac, touch, pause, reaction, label, dr), (32, 27, True, "Crane Riposte", "Brannoc", 0))
 
     def test_pc_without_reaction_never_pauses(self):
-        _, _, pause, reaction, _ = encounter.target_of(EXAMPLE, "Sela", None, False)
+        _, _, pause, reaction, _, dr = encounter.target_of(EXAMPLE, "Sela", None, False)
         self.assertFalse(pause)
         self.assertIsNone(reaction)
+        self.assertEqual(dr, 2)
 
     def test_plain_ac_pauses_unless_told_not_to(self):
         self.assertTrue(encounter.target_of(EXAMPLE, "25", None, False)[2])
@@ -155,6 +156,56 @@ class Healing(unittest.TestCase):
     def test_heal_from_below_zero_starts_at_zero(self):
         golem = {"hp": -4, "max_hp": 96}
         self.assertIn("HP 5/96", encounter.heal(golem, 5))
+
+
+class Modifiers(unittest.TestCase):
+    def test_mod_changes_every_roll(self):
+        flier = copy.deepcopy(EXAMPLE["monsters"]["Flier"])
+        # 15 + 8 - 4 = 19: misses AC 21, where 15 + 8 = 23 would have hit.
+        lines = encounter.attack(flier, "spikes", 21, rng=FixedRng(15), mod=-4, stop=1)
+        self.assertIn("d20 15 + 8 -4 = 19", lines[0])
+        self.assertIn("MISS vs 21 by 2", lines[0])
+
+    def test_pc_dr_comes_off_each_hit(self):
+        flier = copy.deepcopy(EXAMPLE["monsters"]["Flier"])
+        # Attack 1: d20 15 hits AC 18, damage die 6 -> 11, 9 after DR 2.
+        # Attack 2: d20 1 misses outright.
+        lines = encounter.attack(flier, "spikes", 18, rng=FixedRng(15, 6, 1), dr=2, stop=2)
+        self.assertIn("= 11 | after DR 2: 9", lines[0])
+        self.assertIn("MISS (natural 1)", lines[1])
+
+    def test_dr_comes_off_the_multiplied_crit(self):
+        oni = copy.deepcopy(EXAMPLE["monsters"]["Oni"])
+        # d20 19 threatens, damage dice 4+4+4 -> 22, confirm d20 10 -> 24 hits.
+        lines = encounter.attack(oni, "sword", 20, rng=FixedRng(19, 4, 4, 4, 10), dr=2)
+        self.assertIn("CONFIRMED, x2 total 44 | after DR 2: 42", lines[0])
+
+
+class Ammo(unittest.TestCase):
+    def test_ammo_counts_down_and_runs_out(self):
+        flier = copy.deepcopy(EXAMPLE["monsters"]["Flier"])
+        flier["ammo"]["spikes"] = 2
+        lines = encounter.attack(flier, "spikes", 30, rng=FixedRng(2, 2), pause=False)
+        self.assertIn("(1 spikes left)", lines[0])
+        self.assertIn("(0 spikes left)", lines[1])
+        self.assertEqual(lines[2], "#3 spike: out of spikes")
+        self.assertEqual(flier["ammo"]["spikes"], 0)
+
+
+class Regeneration(unittest.TestCase):
+    def test_goes_below_zero_and_counts_back_up(self):
+        oni = copy.deepcopy(EXAMPLE["monsters"]["Oni"])
+        oni["hp"] = 2
+        lines = encounter.apply_hits(oni, [32])
+        self.assertIn("HP -30/92 (down, regenerating)", lines[0])
+        self.assertIn("HP -25/92", encounter.heal(oni, 5))
+        # Damage still lands while it is down.
+        self.assertIn("HP -35/92", encounter.apply_hits(oni, [10])[0])
+
+    def test_without_regeneration_it_stays_destroyed(self):
+        golem = copy.deepcopy(EXAMPLE["monsters"]["Golem B"])
+        golem["hp"] = 3
+        self.assertIn("HP 0/79 (destroyed)", encounter.apply_hits(golem, [10])[0])
 
 
 if __name__ == "__main__":

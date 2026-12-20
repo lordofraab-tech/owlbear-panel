@@ -15,14 +15,19 @@ encounter.example.json). Then, mid-fight:
       --from N / --to N   roll only part of the routine, e.g. to split it
                           between two targets: --to 1, then --from 2
       --no-pause          don't stop at a near miss (the target has no reaction)
+      --mod N             add N to every attack roll, e.g. --mod -4 for shooting
+                          into melee; a PC's "dr" in the file comes off each hit
   encounter.py FILE hit "Golem A" 31 34 --type bludgeoning
                                                  apply damage (DR handled), track HP
   encounter.py FILE heal "Golem A" 5             give HP back (regeneration, healing)
   encounter.py FILE status                       every monster's HP and condition
   encounter.py FILE roll 1d100                   any dice expression
 
-HP changes are saved back to FILE. Output is for the GM: it shows the numbers.
-Tell players only the totals and how hurt things look.
+HP changes and ammo (e.g. "ammo": {"spikes": 24}, used by attacks marked
+"ammo": "spikes") are saved back to FILE. A monster with "regeneration" can go
+below 0 HP and stays only down, not dead, until something that stops it.
+Output is for the GM: it shows the numbers. Tell players only the totals and
+how hurt things look.
 """
 
 import argparse
@@ -60,10 +65,10 @@ def fill(template, rng=RNG):
     return re.sub(r"\{([^{}]+)\}", one, template)
 
 
-def condition(hp, max_hp):
+def condition(hp, max_hp, regenerates=False):
     """How hurt it looks, for telling players."""
     if hp <= 0:
-        return "destroyed"
+        return "down, regenerating" if regenerates else "destroyed"
     frac = hp / max_hp
     if frac > 0.9:
         return "barely scratched"
@@ -75,22 +80,34 @@ def condition(hp, max_hp):
 
 
 def attack(monster, routine, vs=None, vs_touch=None, rng=RNG, start=1, stop=None,
-           pause=True, reaction=None):
+           pause=True, reaction=None, mod=0, dr=0):
     """Rolls a routine's attacks numbered `start` to `stop` (default: the
     last). With `pause`, stops after a near miss so the player can roll a
-    reaction (Crane Riposte, say) before the rest. Returns printable lines."""
+    reaction (Crane Riposte, say) before the rest. `mod` is added to every
+    roll; `dr` (the target's DR/-) comes off each hit's damage unless the
+    attack is marked "energy". Attacks marked "ammo" use up the monster's
+    "ammo" count. Returns printable lines."""
     lines = []
     attacks = monster["attacks"][routine]
     last = len(attacks) if stop is None else stop
     if not 1 <= start <= last <= len(attacks):
         raise ValueError(f"{routine} has attacks 1 to {len(attacks)}; asked for {start} to {last}")
     for n, atk in enumerate(attacks[start - 1:last], start):
+        kind = atk.get("ammo")
+        if kind:
+            left = monster.get("ammo", {}).get(kind, 0)
+            if left <= 0:
+                lines.append(f"#{n} {atk['name']}: out of {kind}")
+                break
+            monster["ammo"][kind] = left - 1
+        bonus = atk["bonus"] + mod
         d20 = rng.randint(1, 20)
-        total = d20 + atk["bonus"]
+        total = d20 + bonus
         target = vs_touch if atk.get("touch") and vs_touch is not None else vs
         threat_min = atk.get("crit", [20, 2])[0]
         mult = atk.get("crit", [20, 2])[1]
-        line = f"#{n} {atk['name']}: d20 {d20} + {atk['bonus']} = {total}"
+        shown = f"{atk['bonus']}" + (f" {mod:+d}" if mod else "")
+        line = f"#{n} {atk['name']}: d20 {d20} + {shown} = {total}"
         hit = None
         if d20 == 1:
             hit, verdict = False, "MISS (natural 1)"
@@ -110,18 +127,23 @@ def attack(monster, routine, vs=None, vs_touch=None, rng=RNG, start=1, stop=None
             line += f" | damage {atk['damage']} {dice} = {dmg}"
             if d20 >= threat_min:
                 c = rng.randint(1, 20)
-                ctotal = c + atk["bonus"]
+                ctotal = c + bonus
                 confirmed = c != 1 and (c == 20 or target is None or ctotal >= target)
                 line += f" | THREAT: confirm d20 {c} = {ctotal}"
                 if confirmed:
                     # House rule: roll once and multiply, instead of rolling again.
-                    line += f" CONFIRMED, x{mult} total {dmg * mult}"
+                    dmg *= mult
+                    line += f" CONFIRMED, x{mult} total {dmg}"
                 else:
                     line += " not confirmed"
+            if dr and not atk.get("energy"):
+                line += f" | after DR {dr}: {max(0, dmg - dr)}"
             if atk.get("riders"):
                 line += " | " + fill(rng.choice(atk["riders"]), rng)
             elif atk.get("rider"):
                 line += " | " + fill(atk["rider"], rng)
+        if kind:
+            line += f" ({monster['ammo'][kind]} {kind} left)"
         lines.append(line)
         if pause and "NEAR MISS" in line and n < last:
             what = f" ({reaction})" if reaction else ""
@@ -134,8 +156,9 @@ def apply_hits(monster, amounts, dmg_type=None):
     """Applies each hit in order, with DR. Returns printable lines."""
     lines = []
     dr = monster.get("dr")
+    regen = bool(monster.get("regeneration"))
     for i, amount in enumerate(amounts, 1):
-        if monster["hp"] <= 0:
+        if monster["hp"] <= 0 and not regen:
             lines.append(f"hit {i}: {amount} -- already destroyed, wasted")
             continue
         taken = amount
@@ -145,32 +168,39 @@ def apply_hits(monster, amounts, dmg_type=None):
             note = f" (DR {dr['amount']}/{' or '.join(dr.get('bypass', [])) or '-'})"
         monster["hp"] -= taken
         lines.append(
-            f"hit {i}: {amount} -> {taken} taken{note}; HP {max(monster['hp'], 0)}/{monster['max_hp']}"
-            f" ({condition(monster['hp'], monster['max_hp'])})"
+            f"hit {i}: {amount} -> {taken} taken{note}; HP {shown_hp(monster)}/{monster['max_hp']}"
+            f" ({condition(monster['hp'], monster['max_hp'], regen)})"
         )
     return lines
 
 
+def shown_hp(monster):
+    """HP as the GM should read it: below 0 only for a regenerating monster."""
+    return monster["hp"] if monster.get("regeneration") else max(monster["hp"], 0)
+
+
 def heal(monster, amount):
-    """Gives back HP, up to the maximum. Returns a printable line."""
-    before = monster["hp"]
-    monster["hp"] = min(monster["max_hp"], max(before, 0) + amount)
-    return (f"healed {monster['hp'] - max(before, 0)}; HP {monster['hp']}/{monster['max_hp']}"
-            f" ({condition(monster['hp'], monster['max_hp'])})")
+    """Gives back HP, up to the maximum. A regenerating monster counts up from
+    wherever it is, even below 0. Returns a printable line."""
+    regen = bool(monster.get("regeneration"))
+    before = monster["hp"] if regen else max(monster["hp"], 0)
+    monster["hp"] = min(monster["max_hp"], before + amount)
+    return (f"healed {monster['hp'] - before}; HP {monster['hp']}/{monster['max_hp']}"
+            f" ({condition(monster['hp'], monster['max_hp'], regen)})")
 
 
 def target_of(enc, vs, vs_touch, no_pause):
     """--vs is an AC or a PC's name from the file's "pcs". Returns
-    (ac, touch_ac, pause, reaction, label)."""
+    (ac, touch_ac, pause, reaction, label, dr)."""
     if vs is None or re.fullmatch(r"-?\d+", vs):
         ac = None if vs is None else int(vs)
-        return ac, vs_touch, not no_pause, None, f"AC {ac}" if ac is not None else "no AC"
+        return ac, vs_touch, not no_pause, None, f"AC {ac}" if ac is not None else "no AC", 0
     pcs = enc.get("pcs", {})
     for name, pc in pcs.items():
         if name.lower() == vs.lower():
             reaction = pc.get("reacts")
             touch = vs_touch if vs_touch is not None else pc.get("touch")
-            return pc["ac"], touch, bool(reaction) and not no_pause, reaction or None, name
+            return pc["ac"], touch, bool(reaction) and not no_pause, reaction or None, name, pc.get("dr", 0)
     sys.exit(f"--vs {vs!r} is not a number or a PC in the file; PCs: {', '.join(pcs) or 'none'}")
 
 
@@ -188,6 +218,7 @@ def main(argv=None):
     a.add_argument("--from", dest="start", type=int, default=1, help="continue the routine from this attack")
     a.add_argument("--to", dest="stop", type=int, help="stop after this attack")
     a.add_argument("--no-pause", action="store_true", help="don't stop at a near miss")
+    a.add_argument("--mod", type=int, default=0, help="add to every attack roll, e.g. -4 shooting into melee")
     h = sub.add_parser("hit")
     h.add_argument("monster")
     h.add_argument("amounts", type=int, nargs="+")
@@ -220,22 +251,26 @@ def main(argv=None):
             print(f"{name}: d20 {d} {m.get('init', 0):+d} = {d + m.get('init', 0)}")
     elif args.cmd == "status":
         for name, m in monsters.items():
-            print(f"{name} [{m.get('real', '')}]: HP {max(m['hp'], 0)}/{m['max_hp']}"
-                  f" ({condition(m['hp'], m['max_hp'])}), AC {m.get('ac')}")
+            ammo = "".join(f", {n} {k}" for k, n in m.get("ammo", {}).items())
+            print(f"{name} [{m.get('real', '')}]: HP {shown_hp(m)}/{m['max_hp']}"
+                  f" ({condition(m['hp'], m['max_hp'], bool(m.get('regeneration')))}), AC {m.get('ac')}{ammo}")
     elif args.cmd == "attack":
         name = find(args.monster)
         m = monsters[name]
         if args.routine not in m["attacks"]:
             sys.exit(f"{name} has no routine {args.routine!r}; has: {', '.join(m['attacks'])}")
-        ac, touch, pause, reaction, label = target_of(enc, args.vs, args.vs_touch, args.no_pause)
+        ac, touch, pause, reaction, label, dr = target_of(enc, args.vs, args.vs_touch, args.no_pause)
         try:
             lines = attack(m, args.routine, ac, touch, start=args.start, stop=args.stop,
-                           pause=pause, reaction=reaction)
+                           pause=pause, reaction=reaction, mod=args.mod, dr=dr)
         except ValueError as e:
             sys.exit(str(e))
-        print(f"{name}, {args.routine}, vs {label}:")
+        print(f"{name}, {args.routine}, vs {label}" + (f" (DR {dr})" if dr else "") + ":")
         for line in lines:
             print("  " + line)
+        if m.get("ammo"):
+            with open(args.file, "w") as f:
+                json.dump(enc, f, indent=2)
     elif args.cmd == "hit":
         name = find(args.monster)
         print(f"{name}:")

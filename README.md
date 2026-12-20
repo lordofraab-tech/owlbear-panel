@@ -34,6 +34,8 @@ One per line. Press **Run** or Ctrl+Enter.
 | `label <token> = <text>` / `label <token> off` | Sets the label players see under the token (e.g. `label Flesh Golem = Golem B`), so you can name monsters without giving them away. The panel lists it as `Golem B [Flesh Golem]`, and either name works in commands |
 | `note <token> = <text>` / `note <token> off` | A GM-only note shown in the panel's list (e.g. `note Ogre = flying 30 ft up`). Unlike a label, players' screens and the Initiative Tracker don't show it. It's stored in the scene unencrypted, so don't put real secrets in it |
 | `focus <token>` | Zooms your own view to the token (players' views don't change) |
+| `next` | Passes the turn in Owlbear's Initiative Tracker, exactly as its "next" button does (highest roll first, ties in the tracker's order, wrapping to the top) |
+| `dist <token> to <token>` | Distance in feet between the two tokens' nearest squares, counted the Pathfinder way (every second diagonal costs 10 ft). Height comes from a note like `flying 20 ft up`, and a token is as tall as it is wide, so a Large creature on the ground fills 0-10 ft |
 
 `<token>` is the token's name (case doesn't matter, and the start of a name works if only one token matches) or `@` plus the start of its id from the list. When two tokens share a name, use the id.
 
@@ -60,6 +62,7 @@ python3 tools/encounter.py encounters/lab.json init
 python3 tools/encounter.py encounters/lab.json attack "Golem A" full --vs 36 --vs-touch 27
 python3 tools/encounter.py encounters/lab.json attack "Golem A" full --vs Brannoc
 python3 tools/encounter.py encounters/lab.json attack "Golem A" full --vs Sela --to 1
+python3 tools/encounter.py encounters/lab.json attack Flier spikes --vs Sela --mod -4
 python3 tools/encounter.py encounters/lab.json hit "Golem B" 36 34 --type bludgeoning
 python3 tools/encounter.py encounters/lab.json heal "Golem B" 5
 python3 tools/encounter.py encounters/lab.json status
@@ -67,7 +70,7 @@ python3 tools/encounter.py encounters/lab.json status
 
 `attack` rolls every attack in the routine, says hit or miss against the AC given, flags misses by 4 or less (for Crane Riposte and similar) and stops there so the player can roll their reaction before the rest (continue with `--from N`), rolls damage, crit confirmations and riders. Crits follow the house rule: damage is rolled once and multiplied.
 
-`--vs` takes an AC or the name of a PC listed under `"pcs"` in the file, with their AC, touch AC and, in `"reacts"`, the reaction a near miss gives them. Against a PC with no `"reacts"` the routine never pauses; against a bare AC add `--no-pause` for the same. `--to N` stops after attack N, so a routine can be split between targets: decide who gets which attacks first, then roll `--to 1` against one and `--from 2` against the other. `heal` gives HP back, for regeneration or healing. `hit` applies damage with DR (skipped when `--type` names something that bypasses it), saves the new HP, and says how hurt the monster looks in words you can tell players. The output shows the numbers, so it's for the GM.
+`--vs` takes an AC or the name of a PC listed under `"pcs"` in the file, with their AC, touch AC and, in `"reacts"`, the reaction a near miss gives them. Against a PC with no `"reacts"` the routine never pauses; against a bare AC add `--no-pause` for the same. `--to N` stops after attack N, so a routine can be split between targets: decide who gets which attacks first, then roll `--to 1` against one and `--from 2` against the other. `--mod N` adds N to every roll in the routine, e.g. `--mod -4` for shooting into melee. A PC's `"dr"` in `"pcs"` (DR/—) is taken off each hit's damage, crits included, unless the attack is marked `"energy": true`. An attack marked `"ammo": "spikes"` uses up one of the monster's `"ammo": {"spikes": 24}`, saved back to the file, and the routine stops when it runs out. `heal` gives HP back, for regeneration or healing. A monster with `"regeneration"` can go below 0 HP and counts back up from there; it shows as "down, regenerating" rather than destroyed. `hit` applies damage with DR (skipped when `--type` names something that bypasses it), saves the new HP, and says how hurt the monster looks in words you can tell players. The output shows the numbers, so it's for the GM.
 
 ## Install in Owlbear
 

@@ -14,6 +14,10 @@ import {
   parseCommand,
   resolveTarget,
   formatToken,
+  nextTurn,
+  altitudeFromNote,
+  pfDistance,
+  errorText,
 } from "./logic.js";
 
 const $ = (id) => document.getElementById(id);
@@ -144,7 +148,7 @@ async function refresh() {
     snapshot = await readScene();
     render(snapshot);
   } catch (err) {
-    stateEl.textContent = "Couldn't read the scene: " + err.message;
+    stateEl.textContent = "Couldn't read the scene: " + errorText(err);
   }
 }
 
@@ -196,6 +200,7 @@ async function liveToken(id) {
 async function runCommand(cmd) {
   if (!snapshot || !snapshot.ready) throw new Error("no scene is open");
   if (cmd.verb === "add") return addFromLibrary(cmd);
+  if (cmd.verb === "next") return passTurn();
   const found = resolveTarget(cmd.target, snapshot.tokens);
   if (found.error) throw new Error(found.error);
   const tok = found.token;
@@ -293,6 +298,18 @@ async function runCommand(cmd) {
       });
       return cmd.value ? `labelled ${label} "${cmd.value}"` : `removed the label from ${label}`;
     }
+    case "dist": {
+      const other = resolveTarget(cmd.other, snapshot.tokens);
+      if (other.error) throw new Error(other.error);
+      const b = other.token;
+      const up = (t) => altitudeFromNote(t.note);
+      const feet = pfDistance({ ...tok, alt: up(tok) }, { ...b, alt: up(b) });
+      const heights = [tok, b]
+        .filter((t) => up(t) > 0)
+        .map((t) => `${t.name} ${up(t)} ft up`);
+      const extra = heights.length ? ` (${heights.join(", ")}, from notes)` : "";
+      return `${tok.name} to ${b.name}: ${feet} ft${extra}`;
+    }
     case "focus": {
       // Leave 6 squares of room on each side so the area around is visible.
       const pad = 6 * dpi;
@@ -311,6 +328,45 @@ async function runCommand(cmd) {
   }
 }
 
+/** Passes the Initiative Tracker's turn on, exactly as its "next" button does. */
+async function passTurn() {
+  const items = await OBR.scene.items.getItems();
+  const entries = items
+    .filter((i) => isImage(i))
+    .map((i) => ({ item: i, meta: i.metadata[INIT_KEY] }))
+    .filter(({ meta }) => meta && typeof meta.count === "string" && typeof meta.active === "boolean")
+    .map(({ item, meta }) => ({ id: item.id, count: meta.count, active: meta.active, name: displayName(item) }));
+  const nextId = nextTurn(entries);
+  if (!nextId) throw new Error("no one is in initiative");
+  await OBR.scene.items.updateItems(
+    entries.map((e) => e.id),
+    (drafts) => {
+      for (const item of drafts) item.metadata[INIT_KEY].active = item.id === nextId;
+    },
+  );
+  const who = entries.find((e) => e.id === nextId);
+  return `turn passed to ${who.name} (${who.count})`;
+}
+
+/** Commands that are safe to send twice: a second try lands on the same result. */
+const RETRYABLE = ["move", "hide", "show", "lock", "unlock", "init", "label", "note"];
+
+/**
+ * Runs a command, trying once more after a short pause if Owlbear refuses it.
+ * (Once, the last "show" in a long batch failed with no message at all.)
+ */
+async function runWithRetry(cmd) {
+  try {
+    return await runCommand(cmd);
+  } catch (err) {
+    const nameProblem = err instanceof Error && /^No token|matches \d+ tokens/.test(err.message);
+    if (!RETRYABLE.includes(cmd.verb) || nameProblem) throw err;
+    await new Promise((r) => setTimeout(r, 400));
+    snapshot = await readScene();
+    return await runCommand(cmd);
+  }
+}
+
 /** Runs each line in order; returns the log lines it wrote. */
 async function runAll(text) {
   const results = [];
@@ -324,11 +380,11 @@ async function runAll(text) {
       continue;
     }
     try {
-      results.push(log(await runCommand(cmd)));
+      results.push(log(await runWithRetry(cmd)));
       // Re-read so the next line sees the change (positions, new copies).
       snapshot = await readScene();
     } catch (err) {
-      results.push(log(`${line.trim()}: ${err.message}`, false));
+      results.push(log(`${line.trim()}: ${errorText(err)}`, false));
     }
   }
   render(snapshot);
@@ -362,7 +418,7 @@ window.addEventListener("message", async (event) => {
       reply({ results: [], state: stateText(snapshot) });
     }
   } catch (err) {
-    reply({ results: ["FAILED: " + err.message], state: stateText(snapshot) });
+    reply({ results: ["FAILED: " + errorText(err)], state: stateText(snapshot) });
   }
 });
 

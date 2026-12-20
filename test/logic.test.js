@@ -8,6 +8,10 @@ import {
   resolveTarget,
   formatToken,
   displayName,
+  nextTurn,
+  altitudeFromNote,
+  pfDistance,
+  errorText,
 } from "../src/logic.js";
 
 const DPI = 150;
@@ -130,4 +134,51 @@ test("label: parse, find by either name, list both", () => {
   assert.doesNotMatch(plain, /note:/);
   const noted = formatToken({ id: "eeee5555", name: "Brute", col: 3, row: 3, w: 2, h: 2, layer: "CHARACTER", visible: false, locked: false, note: "flying 30 ft up" });
   assert.match(noted, /HIDDEN \| note: flying 30 ft up$/);
+});
+
+test("next and dist parse", () => {
+  assert.deepEqual(parseCommand("next"), { verb: "next" });
+  assert.ok(parseCommand("next Goblin").error);
+  assert.deepEqual(parseCommand("dist Beast A to Sela"), { verb: "dist", target: "Beast A", other: "Sela" });
+  assert.deepEqual(parseCommand("distance @ab12 to Brannoc"), { verb: "dist", target: "@ab12", other: "Brannoc" });
+  assert.ok(parseCommand("dist Beast A").error);
+});
+
+test("next turn follows the tracker: highest first, ties in scene order, wraps", () => {
+  const e = (id, count, active = false) => ({ id, count, active });
+  // Nobody active yet: the highest roll starts.
+  assert.equal(nextTurn([e("a", "12"), e("b", "20"), e("c", "5")]), "b");
+  // Ties keep scene order: x comes before y.
+  assert.equal(nextTurn([e("w", "27", true), e("x", "26"), e("y", "26")]), "x");
+  assert.equal(nextTurn([e("w", "27"), e("x", "26", true), e("y", "26")]), "y");
+  // Last one wraps to the top.
+  assert.equal(nextTurn([e("w", "27"), e("x", "6", true)]), "w");
+  assert.equal(nextTurn([]), null);
+});
+
+test("altitude comes from notes", () => {
+  assert.equal(altitudeFromNote("flying 20 ft up, 12 spikes left"), 20);
+  assert.equal(altitudeFromNote("hovering 30 feet up"), 30);
+  assert.equal(altitudeFromNote("prone, confused"), 0);
+  assert.equal(altitudeFromNote(""), 0);
+});
+
+test("Pathfinder distance between tokens, with altitude", () => {
+  const t = (col, row, size = 1, alt = 0) => ({ col, row, fw: size, fh: size, alt });
+  assert.equal(pfDistance(t(5, 5), t(6, 5)), 5); // adjacent
+  assert.equal(pfDistance(t(5, 5), t(6, 6)), 5); // adjacent diagonally
+  assert.equal(pfDistance(t(5, 5), t(5, 5)), 0);
+  assert.equal(pfDistance(t(1, 1), t(3, 3)), 15); // two diagonals: 5 + 10
+  assert.equal(pfDistance(t(1, 1), t(1, 9)), 40);
+  // A Large flier 20 ft up, 8 squares east and 3 north of a Medium PC.
+  assert.equal(pfDistance(t(14, 11), t(22, 7, 2, 20)), 55);
+  // Directly overhead: the flier's lowest square is 4 squares above the PC's.
+  assert.equal(pfDistance(t(5, 5), t(5, 5, 1, 20)), 20);
+});
+
+test("errors read well even when Owlbear throws a non-Error", () => {
+  assert.equal(errorText(new Error("boom")), "boom");
+  assert.equal(errorText("busy"), "busy");
+  assert.equal(errorText({ code: 429 }), '{"code":429}');
+  assert.equal(errorText(undefined), "undefined");
 });

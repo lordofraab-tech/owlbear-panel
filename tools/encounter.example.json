@@ -1,7 +1,7 @@
 {
   "pcs": {
     "Brannoc": { "ac": 32, "touch": 27, "reacts": "Crane Riposte" },
-    "Sela": { "ac": 18, "touch": 11 }
+    "Sela": { "ac": 18, "touch": 11, "dr": 2 }
   },
   "monsters": {
     "Golem A": {
@@ -50,6 +50,33 @@
           { "name": "slam", "bonus": 13, "damage": "2d8+5" }
         ],
         "slam": [ { "name": "slam", "bonus": 13, "damage": "2d8+5" } ]
+      }
+    },
+    "Flier": {
+      "real": "Manticore (Bestiary)",
+      "init": 2,
+      "ac": 17, "touch": 11, "flat": 15,
+      "hp": 57, "max_hp": 57,
+      "ammo": { "spikes": 24 },
+      "notes": "Volley: 4 spikes, standard action, 180 ft.",
+      "attacks": {
+        "spikes": [
+          { "name": "spike", "bonus": 8, "damage": "1d6+5", "ammo": "spikes" },
+          { "name": "spike", "bonus": 8, "damage": "1d6+5", "ammo": "spikes" },
+          { "name": "spike", "bonus": 8, "damage": "1d6+5", "ammo": "spikes" },
+          { "name": "spike", "bonus": 8, "damage": "1d6+5", "ammo": "spikes" }
+        ]
+      }
+    },
+    "Oni": {
+      "real": "Ogre Mage (Bestiary)",
+      "init": 7,
+      "ac": 21, "touch": 12, "flat": 18,
+      "hp": 92, "max_hp": 92,
+      "regeneration": { "amount": 5, "stopped_by": ["fire", "acid"] },
+      "notes": "Below 0 HP it is down, not dead: heal it 5 at the start of each of its turns.",
+      "attacks": {
+        "sword": [ { "name": "greatsword", "bonus": 14, "damage": "3d6+10", "crit": [19, 2] } ]
       }
     }
   }
