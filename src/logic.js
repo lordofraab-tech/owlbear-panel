@@ -119,7 +119,7 @@ export function parseCommand(line) {
   }
   if (verb === "dist" || verb === "distance") {
     const m = rest.match(/^(.+?)\s+to\s+(.+)$/i);
-    if (!m) return { error: 'dist: write "dist Goblin to Rook"' };
+    if (!m) return { error: 'dist: write "dist Goblin to Sela"' };
     return { verb: "dist", target: m[1].trim(), other: m[2].trim() };
   }
   if (verb === "remove") return parseCommand("delete " + rest);
